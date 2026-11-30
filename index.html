@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
 
-  <link rel="stylesheet" href="./css/app.css?v=2.7">
+  <link rel="stylesheet" href="./css/app.css?v=2.8">
 </head>
 <body>
 
@@ -614,8 +614,11 @@
             <button type="button" id="modal-read-epub-btn" class="calibre-pill-btn calibre-pill-primary" hidden>
               📖 Lire
             </button>
-            <button type="button" id="modal-share-btn" class="calibre-pill-btn" hidden>
-              ☁️ Télécharger / Partager
+            <button type="button" id="modal-download-btn" class="calibre-pill-btn calibre-pill-download" hidden>
+              📥 Télécharger (.epub)
+            </button>
+            <button type="button" id="modal-share-btn" class="calibre-pill-btn calibre-pill-share" hidden>
+              📤 Partager
             </button>
             <button type="button" id="modal-add-shelf-btn" class="calibre-pill-btn">
               📁 Étagère...
@@ -647,6 +650,18 @@
             <div class="calibre-meta-item" id="modal-pub-row" hidden>
               <dt>Éditeur :</dt>
               <dd id="modal-book-publisher"></dd>
+            </div>
+            <div class="calibre-meta-item" id="modal-pubdate-row" hidden>
+              <dt>Date de publication :</dt>
+              <dd id="modal-book-pubdate"></dd>
+            </div>
+            <div class="calibre-meta-item" id="modal-timestamp-row" hidden>
+              <dt>Date d'ajout :</dt>
+              <dd id="modal-book-timestamp"></dd>
+            </div>
+            <div class="calibre-meta-item" id="modal-lang-row" hidden>
+              <dt>Langue(s) :</dt>
+              <dd id="modal-book-languages"></dd>
             </div>
             <div class="calibre-meta-item" id="modal-ids-row" hidden>
               <dt>Identifiants :</dt>
@@ -825,9 +840,9 @@
   <script src="./lib/epub.min.js"></script>
 
   <!-- Application Modules -->
-  <script src="./js/storage.js?v=2.7"></script>
-  <script src="./js/calibre-db.js?v=2.7"></script>
-  <script src="./js/reader-epub.js?v=2.7"></script>
-  <script src="./js/app.js?v=2.7"></script>
+  <script src="./js/storage.js?v=2.8"></script>
+  <script src="./js/calibre-db.js?v=2.8"></script>
+  <script src="./js/reader-epub.js?v=2.8"></script>
+  <script src="./js/app.js?v=2.8"></script>
 </body>
 </html>

@@ -1467,7 +1467,7 @@ const CalibreDB = (function () {
       const book = {};
       cols.forEach((c, i) => { book[c] = row[i]; });
 
-      // Authors
+      // Authors (deduplicated)
       let authors = [];
       try {
         const aRes = dbInstance.exec(`
@@ -1477,7 +1477,15 @@ const CalibreDB = (function () {
           WHERE bal.book = ?
         `, [id]);
         if (aRes.length) {
-          authors = aRes[0].values.map(([aid, name, sort, link]) => ({ id: aid, name, sort, link }));
+          const seen = new Set();
+          for (const [aid, name, sort, link] of aRes[0].values) {
+            const cleanName = (name || '').trim().replace(/\|/g, ', ');
+            const key = cleanName.toLowerCase();
+            if (cleanName && !seen.has(key)) {
+              seen.add(key);
+              authors.push({ id: aid, name: cleanName, sort, link });
+            }
+          }
         }
       } catch (e) {}
 
@@ -1569,6 +1577,39 @@ const CalibreDB = (function () {
         }
       } catch (e) {}
 
+      // Languages
+      let languages = [];
+      try {
+        const lRes = dbInstance.exec(`
+          SELECT l.id, l.lang_code
+          FROM languages l
+          JOIN books_languages_link bll ON l.id = bll.lang_code
+          WHERE bll.book = ?
+        `, [id]);
+        if (lRes.length) {
+          const langNames = {
+            fra: 'Français', fre: 'Français', fr: 'Français',
+            eng: 'Anglais', en: 'Anglais',
+            spa: 'Espagnol', es: 'Espagnol',
+            deu: 'Allemand', ger: 'Allemand', de: 'Allemand',
+            ita: 'Italien', it: 'Italien',
+            por: 'Portugais', pt: 'Portugais',
+            nld: 'Néerlandais', dut: 'Néerlandais', nl: 'Néerlandais',
+            rus: 'Russe', ru: 'Russe',
+            jpn: 'Japonais', ja: 'Japonais',
+            zho: 'Chinois', chi: 'Chinois', zh: 'Chinois'
+          };
+          languages = lRes[0].values.map(([lid, code]) => {
+            const c = String(code || '').toLowerCase().trim();
+            return {
+              id: lid,
+              code: c,
+              name: langNames[c] || c.toUpperCase()
+            };
+          });
+        }
+      } catch (e) {}
+
       // Next / Previous books in series if in a series
       let seriesNavigation = null;
       if (series.length > 0) {
@@ -1606,6 +1647,7 @@ const CalibreDB = (function () {
         tags,
         rating,
         publishers,
+        languages,
         comment,
         dataFiles,
         identifiers,
@@ -1613,6 +1655,7 @@ const CalibreDB = (function () {
         has_cover: Boolean(book.has_cover),
         pubdate: book.pubdate,
         timestamp: book.timestamp,
+        last_modified: book.last_modified,
         uuid: book.uuid
       };
     },

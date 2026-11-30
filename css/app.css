@@ -2492,6 +2492,54 @@ details[open] > .tag-category-summary .tag-cat-arrow {
   border-color: #1c5a85;
 }
 
+.calibre-pill-download {
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  border-color: #047857;
+  color: #ffffff;
+}
+
+.calibre-pill-download:hover {
+  background: linear-gradient(180deg, #059669 0%, #047857 100%);
+}
+
+.calibre-pill-share {
+  background: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%);
+  border-color: #4338ca;
+  color: #ffffff;
+}
+
+.calibre-pill-share:hover {
+  background: linear-gradient(180deg, #4f46e5 0%, #3730a3 100%);
+}
+
+.identifier-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(59, 130, 246, 0.15);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  border-radius: 4px;
+  padding: 2px 7px;
+  font-size: 0.8rem;
+  color: var(--calibre-link, #60a5fa);
+  cursor: pointer;
+  margin-right: 6px;
+  margin-bottom: 4px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.identifier-badge:hover {
+  background: rgba(59, 130, 246, 0.28);
+  border-color: var(--calibre-link, #60a5fa);
+}
+
+.status-available-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
 .calibre-pill-outline {
   background: var(--surface-2);
   color: var(--text);

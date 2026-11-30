@@ -220,6 +220,14 @@ const CalibreApp = (function () {
             <div class="status-available-meta">Source : <strong>${originText}</strong> • <code class="status-code-avail">${escapeHtml(filename)}</code></div>
           </div>
         </div>
+        <div class="status-available-actions">
+          <button type="button" class="btn btn-sm btn-primary" onclick="CalibreApp.downloadCurrentBook()" style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;padding:5px 12px;cursor:pointer;">
+            📥 Télécharger le fichier (.epub)
+          </button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="CalibreApp.shareCurrentBook()" style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;padding:5px 12px;cursor:pointer;">
+            📤 Partager / Moon+ / ReadEra
+          </button>
+        </div>
       </div>
     `;
   }
@@ -1048,6 +1056,10 @@ const CalibreApp = (function () {
     }
 
     document.getElementById('modal-read-epub-btn').addEventListener('click', readCurrentBook);
+    const btnDownloadModal = document.getElementById('modal-download-btn');
+    if (btnDownloadModal) {
+      btnDownloadModal.addEventListener('click', downloadCurrentBook);
+    }
     document.getElementById('modal-share-btn').addEventListener('click', shareCurrentBook);
     document.getElementById('modal-add-shelf-btn').addEventListener('click', openAddToShelfDialog);
 
@@ -2014,7 +2026,8 @@ const CalibreApp = (function () {
           if (idx > 0) formatsEl.appendChild(document.createTextNode(', '));
           const link = document.createElement('a');
           link.className = 'calibre-meta-link';
-          link.textContent = d.format;
+          const sizeSuffix = d.size ? ` (${formatBytes(d.size)})` : '';
+          link.textContent = `${d.format}${sizeSuffix}`;
           link.title = `${d.name}.${d.format.toLowerCase()} (${formatBytes(d.size)})`;
           link.addEventListener('click', () => {
             if (d.format === 'EPUB') {
@@ -2102,7 +2115,8 @@ const CalibreApp = (function () {
     const ratingRow = document.getElementById('modal-rating-row');
     if (details.rating) {
       ratingRow.hidden = false;
-      document.getElementById('modal-book-rating').innerHTML = renderStars(details.rating);
+      const noteSur5 = (details.rating / 2).toFixed(1).replace('.0', '');
+      document.getElementById('modal-book-rating').innerHTML = `${renderStars(details.rating)} <span style="font-size: 0.82rem; color: var(--text-muted); margin-left: 6px;">(${noteSur5} / 5)</span>`;
     } else {
       ratingRow.hidden = true;
     }
@@ -2130,21 +2144,73 @@ const CalibreApp = (function () {
       pubRow.hidden = true;
     }
 
-    // 6. Identifiers (ISBN, Google, Amazon...)
+    // 6. Publication Date (Date de publication)
+    const pubdateRow = document.getElementById('modal-pubdate-row');
+    const pubdateEl = document.getElementById('modal-book-pubdate');
+    if (pubdateRow && pubdateEl) {
+      const formattedPub = formatDateCalibre(details.pubdate);
+      if (formattedPub) {
+        pubdateRow.hidden = false;
+        pubdateEl.textContent = formattedPub;
+      } else {
+        pubdateRow.hidden = true;
+      }
+    }
+
+    // 7. Date Added (Date d'ajout dans la bibliothèque)
+    const timestampRow = document.getElementById('modal-timestamp-row');
+    const timestampEl = document.getElementById('modal-book-timestamp');
+    if (timestampRow && timestampEl) {
+      const formattedTime = formatDateCalibre(details.timestamp);
+      if (formattedTime) {
+        timestampRow.hidden = false;
+        timestampEl.textContent = formattedTime;
+      } else {
+        timestampRow.hidden = true;
+      }
+    }
+
+    // 8. Languages (Langues du livre)
+    const langRow = document.getElementById('modal-lang-row');
+    const langEl = document.getElementById('modal-book-languages');
+    if (langRow && langEl) {
+      if (details.languages && details.languages.length > 0) {
+        langRow.hidden = false;
+        langEl.innerHTML = '';
+        details.languages.forEach((lang, idx) => {
+          if (idx > 0) langEl.appendChild(document.createTextNode(', '));
+          const link = document.createElement('a');
+          link.className = 'calibre-meta-link';
+          link.textContent = lang.name;
+          link.title = `Code langue : ${lang.code}`;
+          link.addEventListener('click', () => {
+            dialog.close();
+            resetCategoryFilters();
+            state.selectedLanguage = { id: lang.id, name: lang.name };
+            switchTab('books');
+          });
+          langEl.appendChild(link);
+        });
+      } else {
+        langRow.hidden = true;
+      }
+    }
+
+    // 9. Identifiers (ISBN, Google, Amazon, EDEN...) with clear badges
     const idsRow = document.getElementById('modal-ids-row');
     const idsEl = document.getElementById('modal-book-identifiers');
     if (idsRow && idsEl) {
       if (details.identifiers && details.identifiers.length > 0) {
         idsRow.hidden = false;
         idsEl.innerHTML = details.identifiers.map((idObj) =>
-          `<span class="calibre-meta-link" onclick="CalibreApp.copyToClipboard('${escapeHtml(idObj.val)}')" title="Cliquer pour copier (${escapeHtml(idObj.type)})">${escapeHtml(idObj.val)}</span>`
-        ).join(', ');
+          `<span class="identifier-badge" onclick="CalibreApp.copyToClipboard('${escapeHtml(idObj.val)}')" title="Cliquer pour copier le code ${escapeHtml(idObj.type)}"><strong style="text-transform:uppercase;">${escapeHtml(idObj.type)}:</strong> ${escapeHtml(idObj.val)} 📋</span>`
+        ).join('');
       } else {
         idsRow.hidden = true;
       }
     }
 
-    // 7. Tags (clickable blue links like shot5_web_content_server.png)
+    // 10. Tags (clickable blue links like shot5_web_content_server.png)
     const tagsContainer = document.getElementById('modal-tags-container');
     const tagsRow = document.getElementById('modal-tags-row');
     tagsContainer.innerHTML = '';
@@ -2166,14 +2232,14 @@ const CalibreApp = (function () {
       if (tagsRow) tagsRow.hidden = true;
     }
 
-    // 8. Path ("Cliquer pour ouvrir" link like shot1_main.png)
+    // 11. Path ("Cliquer pour copier")
     const pathEl = document.getElementById('modal-book-path-link');
     if (pathEl) {
       const pathStr = details.path || `Livre #${details.id}`;
       pathEl.innerHTML = `<a class="calibre-meta-link" title="${escapeHtml(pathStr)}" onclick="CalibreApp.copyToClipboard('${escapeHtml(pathStr).replace(/'/g, "\\'")}')">Cliquer pour copier (${escapeHtml(pathStr)})</a>`;
     }
 
-    // 9. Synopsis / Summary
+    // 12. Synopsis / Summary
     const commentEl = document.getElementById('modal-book-comment');
     if (details.comment) {
       commentEl.innerHTML = details.comment;
@@ -2188,9 +2254,11 @@ const CalibreApp = (function () {
 
     // Immediate initial buttons state
     const btnReadEpub = document.getElementById('modal-read-epub-btn');
+    const btnDownload = document.getElementById('modal-download-btn');
     const btnShare = document.getElementById('modal-share-btn');
     const fileStatusText = document.getElementById('modal-file-status');
     btnReadEpub.hidden = true;
+    if (btnDownload) btnDownload.hidden = true;
     btnShare.hidden = true;
     fileStatusText.innerHTML = `
       <div class="file-status-checking-card">
@@ -2198,6 +2266,7 @@ const CalibreApp = (function () {
         <span>Vérification du fichier EPUB dans la bibliothèque locale...</span>
       </div>
     `;
+    fileStatusText.className = 'status-checking';
     fileStatusText.className = 'status-checking';
 
     // Open modal IMMEDIATELY
@@ -2239,6 +2308,7 @@ const CalibreApp = (function () {
 
   function checkAndRenderBookFileStatus(bookId, details) {
     const btnReadEpub = document.getElementById('modal-read-epub-btn');
+    const btnDownload = document.getElementById('modal-download-btn');
     const btnShare = document.getElementById('modal-share-btn');
     const fileStatusText = document.getElementById('modal-file-status');
 
@@ -2247,11 +2317,13 @@ const CalibreApp = (function () {
 
       if (epubBlobInfo) {
         btnReadEpub.hidden = false;
+        if (btnDownload) btnDownload.hidden = false;
         btnShare.hidden = false;
         fileStatusText.innerHTML = renderAvailableFileCard(epubBlobInfo);
         fileStatusText.className = 'status-available';
       } else {
         btnReadEpub.hidden = true;
+        if (btnDownload) btnDownload.hidden = true;
         btnShare.hidden = true;
         fileStatusText.innerHTML = renderMissingFileCard(details);
         fileStatusText.className = 'status-missing';
@@ -2260,6 +2332,7 @@ const CalibreApp = (function () {
       console.warn('Erreur vérification EPUB:', err);
       if (state.selectedBookId === Number(bookId)) {
         btnReadEpub.hidden = true;
+        if (btnDownload) btnDownload.hidden = true;
         btnShare.hidden = true;
         fileStatusText.innerHTML = renderMissingFileCard(details);
         fileStatusText.className = 'status-missing';
@@ -2463,32 +2536,82 @@ const CalibreApp = (function () {
   }
 
   /**
-   * Share book file with external Android reading apps
+   * Download book EPUB file directly to local device storage (Android Chrome PWA & Desktop compatible)
+   */
+  async function downloadCurrentBook() {
+    if (!state.selectedBookId) return;
+    try {
+      const fileInfo = await CalibreDB.getBookBlob(state.selectedBookId, 'EPUB');
+      if (!fileInfo || !fileInfo.blob) {
+        showToast('Fichier EPUB non disponible pour le téléchargement.', 'warning');
+        return;
+      }
+
+      const filename = fileInfo.filename || `livre_${state.selectedBookId}.epub`;
+      const blob = fileInfo.blob instanceof Blob ? fileInfo.blob : new Blob([fileInfo.blob], { type: 'application/epub+zip' });
+      const blobUrl = URL.createObjectURL(blob);
+
+      // Create and append <a> element to document body (mandatory for Android Chrome PWA)
+      const a = document.createElement('a');
+      a.style.display = 'none';
+      a.href = blobUrl;
+      a.download = filename;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+
+      showToast(`Téléchargement de « ${filename} » démarré !`, 'success');
+
+      setTimeout(() => {
+        if (a.parentNode) {
+          document.body.removeChild(a);
+        }
+        URL.revokeObjectURL(blobUrl);
+      }, 5000);
+    } catch (err) {
+      console.error('Erreur téléchargement livre:', err);
+      showToast('Erreur téléchargement : ' + (err.message || err), 'error');
+    }
+  }
+
+  /**
+   * Share book file with external Android reading apps (Moon+ Reader, ReadEra, Drive...)
    */
   async function shareCurrentBook() {
     if (!state.selectedBookId) return;
-    const fileInfo = await CalibreDB.getBookBlob(state.selectedBookId, 'EPUB');
-    if (!fileInfo) return;
-
-    const details = CalibreDB.getBookDetails(state.selectedBookId);
-    const file = new File([fileInfo.blob], fileInfo.filename, { type: 'application/epub+zip' });
-
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({
-          files: [file],
-          title: details.title,
-          text: `Lire ${details.title}`
-        });
-      } catch (err) {
-        if (err.name !== 'AbortError') console.error('Erreur partage:', err);
+    try {
+      const fileInfo = await CalibreDB.getBookBlob(state.selectedBookId, 'EPUB');
+      if (!fileInfo || !fileInfo.blob) {
+        showToast('Fichier EPUB indisponible.', 'warning');
+        return;
       }
-    } else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(fileInfo.blob);
-      a.download = fileInfo.filename;
-      a.click();
-      showToast('Téléchargement du livre lancé.', 'info');
+
+      const details = CalibreDB.getBookDetails(state.selectedBookId);
+      const title = details ? details.title : 'Livre';
+      const filename = fileInfo.filename || `${title}.epub`;
+      const blob = fileInfo.blob instanceof Blob ? fileInfo.blob : new Blob([fileInfo.blob], { type: 'application/epub+zip' });
+      const file = new File([blob], filename, { type: 'application/epub+zip' });
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: title,
+            text: `Livre : ${title}`
+          });
+        } catch (err) {
+          if (err.name !== 'AbortError') {
+            console.warn('Partage annulé ou échoué, repli vers le téléchargement direct:', err);
+            await downloadCurrentBook();
+          }
+        }
+      } else {
+        await downloadCurrentBook();
+      }
+    } catch (err) {
+      console.error('Erreur partage:', err);
+      showToast('Erreur : ' + (err.message || err), 'error');
     }
   }
 
@@ -2989,6 +3112,8 @@ const CalibreApp = (function () {
     loadDemoDatabase,
     openBookDetail,
     recheckCurrentBookFile,
+    downloadCurrentBook,
+    shareCurrentBook,
     navigateDetailBook,
     openSelectedBookDetail,
     readSelectedBook,
