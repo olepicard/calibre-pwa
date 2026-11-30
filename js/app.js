@@ -1089,6 +1089,14 @@ const CalibreApp = (function () {
         await saveEditedMetadata();
       });
     }
+
+    // Advanced Search Tab switching
+    document.querySelectorAll('.adv-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tabKey = btn.dataset.advTab;
+        switchAdvSearchTab(tabKey);
+      });
+    });
   }
 
   function triggerSearch() {
@@ -1109,6 +1117,205 @@ const CalibreApp = (function () {
     if (searchInput) {
       searchInput.focus();
       searchInput.select();
+    }
+  }
+
+  /**
+   * Calibre Desktop Advanced Search Dialog Controls
+   */
+  function openAdvancedSearchDialog() {
+    const dialog = document.getElementById('advanced-search-dialog');
+    if (!dialog) return;
+
+    // Parse existing search query into fields if present
+    const currentQuery = (state.searchQuery || '').trim();
+    if (currentQuery) {
+      const titleMatch = currentQuery.match(/\btitle:(?:"([^"]+)"|([^\s]+))/i);
+      const authorMatch = currentQuery.match(/\bauthors?:(?:"([^"]+)"|([^\s]+))/i);
+      const seriesMatch = currentQuery.match(/\bseries:(?:"([^"]+)"|([^\s]+))/i);
+      const tagsMatch = currentQuery.match(/\btags?:(?:"([^"]+)"|([^\s]+))/i);
+
+      if (titleMatch) {
+        const el = document.getElementById('adv-input-title');
+        if (el) el.value = (titleMatch[1] || titleMatch[2] || '').replace(/^=/, '');
+      }
+      if (authorMatch) {
+        const el = document.getElementById('adv-input-author');
+        if (el) el.value = (authorMatch[1] || authorMatch[2] || '').replace(/^=/, '');
+      }
+      if (seriesMatch) {
+        const el = document.getElementById('adv-input-series');
+        if (el) el.value = (seriesMatch[1] || seriesMatch[2] || '').replace(/^=/, '');
+      }
+      if (tagsMatch) {
+        const el = document.getElementById('adv-input-tags');
+        if (el) el.value = (tagsMatch[1] || tagsMatch[2] || '').replace(/^=/, '');
+      }
+
+      if (!titleMatch && !authorMatch && !seriesMatch && !tagsMatch) {
+        const el = document.getElementById('adv-input-title');
+        if (el && !el.value) el.value = currentQuery;
+      }
+    }
+
+    switchAdvSearchTab('meta');
+
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
+  }
+
+  function switchAdvSearchTab(tabKey) {
+    document.querySelectorAll('.adv-tab-btn').forEach((btn) => {
+      const isTarget = btn.dataset.advTab === tabKey;
+      btn.classList.toggle('active', isTarget);
+      btn.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+    });
+
+    const panes = {
+      all: 'adv-pane-all',
+      meta: 'adv-pane-meta',
+      date: 'adv-pane-date',
+      template: 'adv-pane-template'
+    };
+
+    Object.entries(panes).forEach(([k, paneId]) => {
+      const pane = document.getElementById(paneId);
+      if (pane) {
+        if (k === tabKey) {
+          pane.hidden = false;
+          pane.classList.add('active');
+        } else {
+          pane.hidden = true;
+          pane.classList.remove('active');
+        }
+      }
+    });
+  }
+
+  function insertAdvPreset(clause) {
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) {
+      const cur = searchInput.value.trim();
+      searchInput.value = cur ? `${cur} ${clause}` : clause;
+      state.searchQuery = searchInput.value;
+      const clearBtn = document.getElementById('search-clear-btn');
+      if (clearBtn) clearBtn.hidden = false;
+    }
+    const dialog = document.getElementById('advanced-search-dialog');
+    if (dialog && dialog.open) dialog.close();
+    if (state.currentTab !== 'books') switchTab('books');
+    loadBooks(true);
+    showToast(`Filtre « ${clause} » appliqué.`, 'info');
+  }
+
+  function clearAdvancedSearch() {
+    ['adv-input-title', 'adv-input-author', 'adv-input-series', 'adv-input-tags',
+     'adv-input-extra-val', 'adv-input-all-words', 'adv-input-exact-phrase',
+     'adv-input-any-words', 'adv-input-none-words', 'adv-input-pubdate-after',
+     'adv-input-pubdate-before', 'adv-input-timestamp-after', 'adv-input-timestamp-before',
+     'adv-input-template'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    const matchType = document.getElementById('adv-search-match-type');
+    if (matchType) matchType.value = 'contains';
+
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) searchInput.value = '';
+    state.searchQuery = '';
+    const clearBtn = document.getElementById('search-clear-btn');
+    if (clearBtn) clearBtn.hidden = true;
+
+    loadBooks(true);
+    showToast('Recherche réinitialisée.', 'info');
+  }
+
+  function applyAdvancedSearch() {
+    const matchType = document.getElementById('adv-search-match-type')?.value || 'contains';
+    const activeTab = document.querySelector('.adv-tab-btn.active')?.dataset?.advTab || 'meta';
+    const parts = [];
+
+    function formatField(field, rawVal) {
+      const v = (rawVal || '').trim();
+      if (!v) return null;
+      if (matchType === 'exact') {
+        return `${field}:"=${v}"`;
+      }
+      if (matchType === 'not_contains') {
+        return `not ${field}:"${v}"`;
+      }
+      if (matchType === 'regex') {
+        return `${field}:"~${v}"`;
+      }
+      return `${field}:"${v}"`;
+    }
+
+    if (activeTab === 'meta') {
+      const title = document.getElementById('adv-input-title')?.value;
+      const author = document.getElementById('adv-input-author')?.value;
+      const series = document.getElementById('adv-input-series')?.value;
+      const tags = document.getElementById('adv-input-tags')?.value;
+      const extraField = document.getElementById('adv-select-extra-field')?.value || 'author_sort';
+      const extraVal = document.getElementById('adv-input-extra-val')?.value;
+
+      if (title) parts.push(formatField('title', title));
+      if (author) parts.push(formatField('author', author));
+      if (series) parts.push(formatField('series', series));
+      if (tags) parts.push(formatField('tag', tags));
+      if (extraVal) parts.push(formatField(extraField, extraVal));
+    } else if (activeTab === 'all') {
+      const allWords = document.getElementById('adv-input-all-words')?.value?.trim();
+      const exactPhrase = document.getElementById('adv-input-exact-phrase')?.value?.trim();
+      const anyWords = document.getElementById('adv-input-any-words')?.value?.trim();
+      const noneWords = document.getElementById('adv-input-none-words')?.value?.trim();
+
+      if (allWords) parts.push(allWords);
+      if (exactPhrase) parts.push(`"${exactPhrase}"`);
+      if (anyWords) {
+        const words = anyWords.split(/\s+/).filter(Boolean);
+        if (words.length > 0) parts.push(words.join(' or '));
+      }
+      if (noneWords) {
+        noneWords.split(/\s+/).filter(Boolean).forEach((w) => parts.push(`!${w}`));
+      }
+    } else if (activeTab === 'date') {
+      const pubAfter = document.getElementById('adv-input-pubdate-after')?.value;
+      const pubBefore = document.getElementById('adv-input-pubdate-before')?.value;
+      const timeAfter = document.getElementById('adv-input-timestamp-after')?.value;
+      const timeBefore = document.getElementById('adv-input-timestamp-before')?.value;
+
+      if (pubAfter) parts.push(`pubdate:>=${pubAfter}`);
+      if (pubBefore) parts.push(`pubdate:<=${pubBefore}`);
+      if (timeAfter) parts.push(`timestamp:>=${timeAfter}`);
+      if (timeBefore) parts.push(`timestamp:<=${timeBefore}`);
+    } else if (activeTab === 'template') {
+      const tmpl = document.getElementById('adv-input-template')?.value?.trim();
+      if (tmpl) parts.push(tmpl);
+    }
+
+    const constructedQuery = parts.filter(Boolean).join(' ').trim();
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) {
+      searchInput.value = constructedQuery;
+    }
+    state.searchQuery = constructedQuery;
+    const clearBtn = document.getElementById('search-clear-btn');
+    if (clearBtn) clearBtn.hidden = !constructedQuery;
+
+    const dialog = document.getElementById('advanced-search-dialog');
+    if (dialog && dialog.open) dialog.close();
+
+    if (state.currentTab !== 'books') {
+      switchTab('books');
+    } else {
+      loadBooks(true);
+    }
+
+    if (constructedQuery) {
+      showToast(`Recherche avancée : ${constructedQuery}`, 'success');
     }
   }
 
@@ -3128,6 +3335,11 @@ const CalibreApp = (function () {
     toggleCalibreToolbar,
     triggerSearch,
     focusSearchBar,
+    openAdvancedSearchDialog,
+    switchAdvSearchTab,
+    insertAdvPreset,
+    clearAdvancedSearch,
+    applyAdvancedSearch,
     cycleQuickSort,
     selectVirtualTab,
     saveCurrentSearchAsTab,

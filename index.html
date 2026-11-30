@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
 
-  <link rel="stylesheet" href="./css/app.css?v=2.8">
+  <link rel="stylesheet" href="./css/app.css?v=2.9">
 </head>
 <body>
 
@@ -198,7 +198,7 @@
       </button>
 
       <div class="search-bar-container">
-        <span class="search-gear-icon" title="Syntaxe Calibre supportée : author:Verne tag:Roman format:EPUB rating:>=4" aria-hidden="true">⚙️</span>
+        <button type="button" id="btn-advanced-search" class="search-gear-btn" onclick="CalibreApp.openAdvancedSearchDialog()" title="Ouvrir la recherche avancée Calibre" aria-label="Recherche avancée">⚙️</button>
         <input type="search" id="search-input" class="search-input" placeholder="Rechercher (ex: author:&quot;Verne&quot; tag:Roman format:EPUB)..." autocomplete="off" aria-label="Rechercher des livres">
         <button type="button" id="search-clear-btn" class="search-clear-btn" aria-label="Effacer la recherche" hidden>×</button>
       </div>
@@ -776,7 +776,169 @@
   </dialog>
 
   <!-- =====================================================================
-       12. CALIBRE BUILT-IN E-BOOK VIEWER (shot2_viewer.png)
+       12. CALIBRE ADVANCED SEARCH DIALOG (Recherche avancée)
+       Identique au dialogue de recherche avancée Calibre Desktop
+       ===================================================================== -->
+  <dialog id="advanced-search-dialog" class="calibre-dialog" closedby="any" aria-labelledby="adv-search-title-heading">
+    <div class="modal-content-card calibre-adv-search-card">
+      <div class="calibre-detail-topbar">
+        <div class="detail-topbar-left">
+          <span class="detail-topbar-icon" aria-hidden="true">🔍</span>
+          <span id="adv-search-title-heading" class="detail-topbar-title">Recherche avancée</span>
+        </div>
+        <div class="detail-topbar-actions">
+          <button type="button" class="detail-topbar-btn" onclick="document.getElementById('advanced-search-dialog').close()" aria-label="Fermer">✕</button>
+        </div>
+      </div>
+
+      <div class="adv-search-body">
+        <!-- Top matching selector matching Calibre Desktop -->
+        <div class="adv-search-match-row">
+          <label for="adv-search-match-type" class="adv-match-label">Quel type de correspondance utiliser :</label>
+          <select id="adv-search-match-type" class="adv-select-match">
+            <option value="contains" selected>Contient : le mot ou la phrase est contenu n'importe où dans le champ de métadonnée</option>
+            <option value="exact">Correspondance exacte : le champ de métadonnée doit correspondre exactement</option>
+            <option value="not_contains">Ne contient pas : le champ ne doit pas contenir le mot ou la phrase</option>
+            <option value="regex">Expression régulière : recherche avec syntaxe regex</option>
+          </select>
+        </div>
+
+        <!-- Calibre Tab Bar matching shot in Screenshot 2 -->
+        <div class="adv-search-tabbar" role="tablist">
+          <button type="button" class="adv-tab-btn" data-adv-tab="all" role="tab" aria-selected="false">Recherche avancée</button>
+          <button type="button" class="adv-tab-btn active" data-adv-tab="meta" role="tab" aria-selected="true">Titre/auteur/série...</button>
+          <button type="button" class="adv-tab-btn" data-adv-tab="date" role="tab" aria-selected="false">Recherche par date</button>
+          <button type="button" class="adv-tab-btn" data-adv-tab="template" role="tab" aria-selected="false">Recherche de modèles</button>
+        </div>
+
+        <!-- Tab 2 (Active by default): Titre / auteur / série... -->
+        <div id="adv-pane-meta" class="adv-tab-pane active" role="tabpanel">
+          <div class="adv-pane-columns">
+            <div class="adv-form-col">
+              <div class="adv-form-group">
+                <label for="adv-input-title">Titre :</label>
+                <input type="text" id="adv-input-title" class="adv-input" placeholder="Le titre à rechercher" autocomplete="off">
+              </div>
+              <div class="adv-form-group">
+                <label for="adv-input-author">Auteur :</label>
+                <input type="text" id="adv-input-author" class="adv-input" placeholder="L'auteur à rechercher" autocomplete="off">
+              </div>
+              <div class="adv-form-group">
+                <label for="adv-input-series">Série :</label>
+                <input type="text" id="adv-input-series" class="adv-input" placeholder="La série à rechercher" autocomplete="off">
+              </div>
+              <div class="adv-form-group">
+                <label for="adv-input-tags">Étiquettes :</label>
+                <input type="text" id="adv-input-tags" class="adv-input" placeholder="Les étiquettes à rechercher" autocomplete="off">
+              </div>
+              <div class="adv-form-group adv-extra-group">
+                <select id="adv-select-extra-field" class="adv-select-extra" aria-label="Champ additionnel">
+                  <option value="author_sort" selected>author_sort</option>
+                  <option value="publisher">Éditeur / publisher</option>
+                  <option value="format">Format (EPUB, PDF...)</option>
+                  <option value="language">Langue</option>
+                  <option value="rating">Note (étoiles)</option>
+                  <option value="identifiers">Identifiants (ISBN...)</option>
+                  <option value="comments">Commentaire / Résumé</option>
+                </select>
+                <input type="text" id="adv-input-extra-val" class="adv-input" placeholder="Valeur à rechercher" autocomplete="off">
+              </div>
+            </div>
+
+            <!-- Right-hand Help Box (Identical to Calibre Desktop screenshot) -->
+            <div class="adv-help-col">
+              <p>Vous pouvez aussi effectuer d'autres sortes de recherches avancées, par exemple vérifier les livres qui n'ont pas de couverture, combiner plusieurs expressions de recherches avec des opérateurs booléens et plus encore.</p>
+              <p>Voir <a href="https://manual.calibre-ebook.com/fr/gui.html#search-interface" target="_blank" rel="noopener" class="calibre-meta-link">L'interface de recherche</a> pour plus d'information.</p>
+              <div class="adv-quick-chips-box">
+                <span class="adv-quick-chip" onclick="CalibreApp.insertAdvPreset('cover:false')">Sans couverture</span>
+                <span class="adv-quick-chip" onclick="CalibreApp.insertAdvPreset('cover:true')">Avec couverture</span>
+                <span class="adv-quick-chip" onclick="CalibreApp.insertAdvPreset('format:EPUB')">Format EPUB</span>
+                <span class="adv-quick-chip" onclick="CalibreApp.insertAdvPreset('rating:>=4')">Note ≥ 4★</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 1: Recherche avancée générale (Tous les mots, phrase, un ou plusieurs, aucun) -->
+        <div id="adv-pane-all" class="adv-tab-pane" role="tabpanel" hidden>
+          <div class="adv-form-col" style="max-width: 600px;">
+            <div class="adv-form-group">
+              <label for="adv-input-all-words">Tous ces mots :</label>
+              <input type="text" id="adv-input-all-words" class="adv-input" placeholder="mots devant tous être présents (ET)">
+            </div>
+            <div class="adv-form-group">
+              <label for="adv-input-exact-phrase">Cette phrase exacte :</label>
+              <input type="text" id="adv-input-exact-phrase" class="adv-input" placeholder="phrase exacte entre guillemets">
+            </div>
+            <div class="adv-form-group">
+              <label for="adv-input-any-words">Un ou plusieurs de ces mots :</label>
+              <input type="text" id="adv-input-any-words" class="adv-input" placeholder="au moins un des mots présents (OU)">
+            </div>
+            <div class="adv-form-group">
+              <label for="adv-input-none-words">Aucun de ces mots :</label>
+              <input type="text" id="adv-input-none-words" class="adv-input" placeholder="mots à exclure (NON / PAS)">
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Recherche par date -->
+        <div id="adv-pane-date" class="adv-tab-pane" role="tabpanel" hidden>
+          <div class="adv-form-col" style="max-width: 600px;">
+            <h4 style="margin: 0 0 8px 0; font-size: 0.92rem; color: #fbbf24;">Date de publication :</h4>
+            <div class="adv-form-group">
+              <label for="adv-input-pubdate-after">Publié après le :</label>
+              <input type="date" id="adv-input-pubdate-after" class="adv-input">
+            </div>
+            <div class="adv-form-group">
+              <label for="adv-input-pubdate-before">Publié avant le :</label>
+              <input type="date" id="adv-input-pubdate-before" class="adv-input">
+            </div>
+
+            <h4 style="margin: 16px 0 8px 0; font-size: 0.92rem; color: #fbbf24;">Date d'ajout dans Calibre :</h4>
+            <div class="adv-form-group">
+              <label for="adv-input-timestamp-after">Ajouté après le :</label>
+              <input type="date" id="adv-input-timestamp-after" class="adv-input">
+            </div>
+            <div class="adv-form-group">
+              <label for="adv-input-timestamp-before">Ajouté avant le :</label>
+              <input type="date" id="adv-input-timestamp-before" class="adv-input">
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Recherche de modèles -->
+        <div id="adv-pane-template" class="adv-tab-pane" role="tabpanel" hidden>
+          <div class="adv-form-col" style="max-width: 600px;">
+            <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px;">
+              Recherchez des livres selon une expression personnalisée Calibre :
+            </p>
+            <div class="adv-form-group">
+              <label for="adv-input-template">Modèle Calibre :</label>
+              <input type="text" id="adv-input-template" class="adv-input" placeholder="ex: format:EPUB and not author:Hugo">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom action bar matching Screenshot 2 -->
+      <div class="adv-search-footer">
+        <button type="button" class="btn btn-secondary" onclick="CalibreApp.clearAdvancedSearch()">
+          Effacer
+        </button>
+        <div class="adv-footer-right">
+          <button type="button" class="btn btn-primary" onclick="CalibreApp.applyAdvancedSearch()">
+            ✔ OK
+          </button>
+          <button type="button" class="btn btn-secondary" onclick="document.getElementById('advanced-search-dialog').close()">
+            ❌ Annuler
+          </button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- =====================================================================
+       13. CALIBRE BUILT-IN E-BOOK VIEWER (shot2_viewer.png)
        ===================================================================== -->
   <dialog id="reader-dialog" closedby="any" aria-label="Visionneuse de livre numérique Calibre">
     <div class="reader-container">
@@ -840,9 +1002,9 @@
   <script src="./lib/epub.min.js"></script>
 
   <!-- Application Modules -->
-  <script src="./js/storage.js?v=2.8"></script>
-  <script src="./js/calibre-db.js?v=2.8"></script>
-  <script src="./js/reader-epub.js?v=2.8"></script>
-  <script src="./js/app.js?v=2.8"></script>
+  <script src="./js/storage.js?v=2.9"></script>
+  <script src="./js/calibre-db.js?v=2.9"></script>
+  <script src="./js/reader-epub.js?v=2.9"></script>
+  <script src="./js/app.js?v=2.9"></script>
 </body>
 </html>

@@ -1183,70 +1183,153 @@ const CalibreDB = (function () {
 
     /**
      * Parse Calibre advanced search query syntax:
-     * e.g., author:"Jules Verne" tag:Science format:EPUB rating:>=4 series:Voyages
+     * Supports field tokens (author:, title:, series:, tag:, publisher:, format:, rating:, lang:, id:, identifiers:, cover:)
+     * with operators (=exact, ~regex, not / !), and multi-word free-text LIKE search without case sensitivity.
      */
     parseCalibreSearch(rawSearch, whereClauses, params) {
       if (!rawSearch || !rawSearch.trim()) return;
       let remaining = rawSearch.trim();
 
-      // Match key:"value" or key:value tokens
-      const tokenRegex = /\b(author|authors|title|tag|tags|series|format|formats|publisher|rating|lang|language|id):(?:"([^"]+)"|([^\s]+))/gi;
+      // 1. Match [not/!] key:"value" or [not/!] key:value tokens
+      const tokenRegex = /(?:(\bnot\b|!)\s*)?\b(author|authors|author_sort|title|tag|tags|series|format|formats|publisher|rating|lang|language|id|identifiers|identifier|isbn|comment|comments|cover|has_cover):(?:"([^"]+)"|([^\s]+))/gi;
       let match;
       while ((match = tokenRegex.exec(rawSearch)) !== null) {
-        const field = match[1].toLowerCase();
-        const val = (match[2] || match[3] || '').trim();
+        const isNot = Boolean(match[1]);
+        const field = match[2].toLowerCase();
+        let val = (match[3] || match[4] || '').trim();
         remaining = remaining.replace(match[0], ' ');
         if (!val) continue;
 
+        let isExact = false;
+        if (val.startsWith('=')) {
+          isExact = true;
+          val = val.slice(1).trim();
+        } else if (val.startsWith('~')) {
+          val = val.slice(1).trim();
+        }
+
+        let cond = '';
+        const fieldParams = [];
+
         if (field === 'author' || field === 'authors') {
-          whereClauses.push('(b.author_sort LIKE ? OR EXISTS (SELECT 1 FROM books_authors_link bal JOIN authors a ON bal.author = a.id WHERE bal.book = b.id AND a.name LIKE ?))');
-          params.push(`%${val}%`, `%${val}%`);
+          if (isExact) {
+            cond = '(b.author_sort = ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM books_authors_link bal JOIN authors a ON bal.author = a.id WHERE bal.book = b.id AND (a.name = ? COLLATE NOCASE OR a.sort = ? COLLATE NOCASE)))';
+            fieldParams.push(val, val, val);
+          } else {
+            cond = '(b.author_sort LIKE ? OR EXISTS (SELECT 1 FROM books_authors_link bal JOIN authors a ON bal.author = a.id WHERE bal.book = b.id AND (a.name LIKE ? OR a.sort LIKE ?)))';
+            fieldParams.push(`%${val}%`, `%${val}%`, `%${val}%`);
+          }
+        } else if (field === 'author_sort') {
+          if (isExact) {
+            cond = 'b.author_sort = ? COLLATE NOCASE';
+            fieldParams.push(val);
+          } else {
+            cond = 'b.author_sort LIKE ?';
+            fieldParams.push(`%${val}%`);
+          }
         } else if (field === 'title') {
-          whereClauses.push('b.title LIKE ?');
-          params.push(`%${val}%`);
+          if (isExact) {
+            cond = 'b.title = ? COLLATE NOCASE';
+            fieldParams.push(val);
+          } else {
+            cond = 'b.title LIKE ?';
+            fieldParams.push(`%${val}%`);
+          }
         } else if (field === 'tag' || field === 'tags') {
-          whereClauses.push('EXISTS (SELECT 1 FROM books_tags_link btl JOIN tags t ON btl.tag = t.id WHERE btl.book = b.id AND t.name LIKE ?)');
-          params.push(`%${val}%`);
+          if (isExact) {
+            cond = 'EXISTS (SELECT 1 FROM books_tags_link btl JOIN tags t ON btl.tag = t.id WHERE btl.book = b.id AND t.name = ? COLLATE NOCASE)';
+            fieldParams.push(val);
+          } else {
+            cond = 'EXISTS (SELECT 1 FROM books_tags_link btl JOIN tags t ON btl.tag = t.id WHERE btl.book = b.id AND t.name LIKE ?)';
+            fieldParams.push(`%${val}%`);
+          }
         } else if (field === 'series') {
-          whereClauses.push('EXISTS (SELECT 1 FROM books_series_link bsl JOIN series s ON bsl.series = s.id WHERE bsl.book = b.id AND s.name LIKE ?)');
-          params.push(`%${val}%`);
+          if (isExact) {
+            cond = 'EXISTS (SELECT 1 FROM books_series_link bsl JOIN series s ON bsl.series = s.id WHERE bsl.book = b.id AND s.name = ? COLLATE NOCASE)';
+            fieldParams.push(val);
+          } else {
+            cond = 'EXISTS (SELECT 1 FROM books_series_link bsl JOIN series s ON bsl.series = s.id WHERE bsl.book = b.id AND s.name LIKE ?)';
+            fieldParams.push(`%${val}%`);
+          }
         } else if (field === 'format' || field === 'formats') {
-          whereClauses.push('EXISTS (SELECT 1 FROM data d WHERE d.book = b.id AND UPPER(d.format) = ?)');
-          params.push(val.toUpperCase());
+          cond = 'EXISTS (SELECT 1 FROM data d WHERE d.book = b.id AND UPPER(d.format) = ?)';
+          fieldParams.push(val.toUpperCase());
         } else if (field === 'publisher') {
-          whereClauses.push('EXISTS (SELECT 1 FROM books_publishers_link bpl JOIN publishers p ON bpl.publisher = p.id WHERE bpl.book = b.id AND p.name LIKE ?)');
-          params.push(`%${val}%`);
+          if (isExact) {
+            cond = 'EXISTS (SELECT 1 FROM books_publishers_link bpl JOIN publishers p ON bpl.publisher = p.id WHERE bpl.book = b.id AND p.name = ? COLLATE NOCASE)';
+            fieldParams.push(val);
+          } else {
+            cond = 'EXISTS (SELECT 1 FROM books_publishers_link bpl JOIN publishers p ON bpl.publisher = p.id WHERE bpl.book = b.id AND p.name LIKE ?)';
+            fieldParams.push(`%${val}%`);
+          }
         } else if (field === 'lang' || field === 'language') {
-          whereClauses.push('EXISTS (SELECT 1 FROM books_languages_link bll JOIN languages l ON bll.lang_code = l.id WHERE bll.book = b.id AND l.lang_code LIKE ?)');
-          params.push(`%${val}%`);
+          cond = 'EXISTS (SELECT 1 FROM books_languages_link bll JOIN languages l ON bll.lang_code = l.id WHERE bll.book = b.id AND l.lang_code LIKE ?)';
+          fieldParams.push(`%${val}%`);
         } else if (field === 'id') {
-          whereClauses.push('b.id = ?');
-          params.push(Number(val) || 0);
+          cond = 'b.id = ?';
+          fieldParams.push(Number(val) || 0);
+        } else if (field === 'identifiers' || field === 'identifier' || field === 'isbn') {
+          if (isExact) {
+            cond = 'EXISTS (SELECT 1 FROM identifiers idx WHERE idx.book = b.id AND idx.val = ? COLLATE NOCASE)';
+            fieldParams.push(val);
+          } else {
+            cond = 'EXISTS (SELECT 1 FROM identifiers idx WHERE idx.book = b.id AND idx.val LIKE ?)';
+            fieldParams.push(`%${val}%`);
+          }
+        } else if (field === 'comment' || field === 'comments') {
+          cond = 'EXISTS (SELECT 1 FROM comments c WHERE c.book = b.id AND c.text LIKE ?)';
+          fieldParams.push(`%${val}%`);
+        } else if (field === 'cover' || field === 'has_cover') {
+          const isFalse = val.toLowerCase() === 'false' || val === '0' || val.toLowerCase() === 'sans';
+          cond = isFalse ? '(b.has_cover = 0 OR b.has_cover IS NULL)' : 'b.has_cover = 1';
         } else if (field === 'rating') {
           const num = parseFloat(val.replace(/[^\d.]/g, ''));
           if (!isNaN(num)) {
             const dbRating = num <= 5 ? num * 2 : num;
             if (val.startsWith('>=')) {
-              whereClauses.push('EXISTS (SELECT 1 FROM books_ratings_link brl JOIN ratings r ON brl.rating = r.id WHERE brl.book = b.id AND r.rating >= ?)');
-              params.push(dbRating);
+              cond = 'EXISTS (SELECT 1 FROM books_ratings_link brl JOIN ratings r ON brl.rating = r.id WHERE brl.book = b.id AND r.rating >= ?)';
+            } else if (val.startsWith('<=')) {
+              cond = 'EXISTS (SELECT 1 FROM books_ratings_link brl JOIN ratings r ON brl.rating = r.id WHERE brl.book = b.id AND r.rating <= ?)';
             } else {
-              whereClauses.push('EXISTS (SELECT 1 FROM books_ratings_link brl JOIN ratings r ON brl.rating = r.id WHERE brl.book = b.id AND r.rating = ?)');
-              params.push(dbRating);
+              cond = 'EXISTS (SELECT 1 FROM books_ratings_link brl JOIN ratings r ON brl.rating = r.id WHERE brl.book = b.id AND r.rating = ?)';
             }
+            fieldParams.push(dbRating);
           }
+        }
+
+        if (cond) {
+          whereClauses.push(isNot ? `NOT (${cond})` : cond);
+          params.push(...fieldParams);
         }
       }
 
-      const cleanRem = remaining.trim();
-      if (cleanRem) {
-        const s = '%' + cleanRem + '%';
-        whereClauses.push(`(
+      // 2. Free-text search with multiple character blocks/tokens (LIKE search across all fields, case-insensitive)
+      const quoteRegex = /"([^"]+)"|'([^']+)'|(\S+)/g;
+      let qMatch;
+      while ((qMatch = quoteRegex.exec(remaining)) !== null) {
+        const token = (qMatch[1] || qMatch[2] || qMatch[3] || '').trim();
+        if (!token) continue;
+        const lowerTok = token.toLowerCase();
+        if (['and', 'et', '&&'].includes(lowerTok)) continue;
+
+        const isNeg = token.startsWith('!') || lowerTok.startsWith('not:');
+        const cleanTok = isNeg ? token.replace(/^(!|not:)/i, '').trim() : token;
+        if (!cleanTok) continue;
+
+        const s = '%' + cleanTok + '%';
+        const cond = `(
           b.title LIKE ?
           OR b.author_sort LIKE ?
-          OR EXISTS (SELECT 1 FROM books_tags_link btl JOIN tags t ON btl.tag = t.id WHERE btl.book = b.id AND t.name LIKE ?)
+          OR EXISTS (SELECT 1 FROM books_authors_link bal JOIN authors a ON bal.author = a.id WHERE bal.book = b.id AND (a.name LIKE ? OR a.sort LIKE ?))
           OR EXISTS (SELECT 1 FROM books_series_link bsl JOIN series s ON bsl.series = s.id WHERE bsl.book = b.id AND s.name LIKE ?)
-        )`);
-        params.push(s, s, s, s);
+          OR EXISTS (SELECT 1 FROM books_tags_link btl JOIN tags t ON btl.tag = t.id WHERE btl.book = b.id AND t.name LIKE ?)
+          OR EXISTS (SELECT 1 FROM books_publishers_link bpl JOIN publishers p ON bpl.publisher = p.id WHERE bpl.book = b.id AND p.name LIKE ?)
+          OR EXISTS (SELECT 1 FROM comments c WHERE c.book = b.id AND c.text LIKE ?)
+          OR EXISTS (SELECT 1 FROM identifiers i WHERE i.book = b.id AND i.val LIKE ?)
+        )`;
+
+        whereClauses.push(isNeg ? `NOT ${cond}` : cond);
+        params.push(s, s, s, s, s, s, s, s, s);
       }
     },
 
