@@ -257,6 +257,10 @@ const CalibreApp = (function () {
     setupCoverFlowGestures();
     setupEventListeners();
 
+    if (typeof CalibreDB.setZipPasswordPrompt === 'function') {
+      CalibreDB.setZipPasswordPrompt(promptZipPasswordDialog);
+    }
+
     const savedMode = await CalibreStorage.getSetting('view_mode', 'grid');
     setViewMode(savedMode, false);
 
@@ -1602,11 +1606,135 @@ const CalibreApp = (function () {
     }
   }
 
+  function promptZipPasswordDialog({ archiveName, reason } = {}) {
+    return new Promise((resolve) => {
+      const dialog = document.getElementById('zip-password-dialog');
+      const form = document.getElementById('zip-password-form');
+      const input = document.getElementById('zip-pwd-input');
+      const nameEl = document.getElementById('zip-pwd-archive-name');
+      const errEl = document.getElementById('zip-pwd-error');
+      const rememberEl = document.getElementById('zip-pwd-remember');
+      const toggleBtn = document.getElementById('zip-pwd-toggle-vis');
+      const cancelBtn = document.getElementById('zip-pwd-close-btn');
+      const cancelBtn2 = document.getElementById('zip-pwd-cancel-btn');
+
+      if (!dialog || !form || !input) {
+        const fallback = window.prompt(`Mot de passe pour l'archive ZIP (${archiveName || 'archive.zip'}) :`);
+        resolve(fallback);
+        return;
+      }
+
+      if (nameEl) nameEl.textContent = archiveName || 'archive.zip';
+      if (errEl) {
+        errEl.style.display = reason === 'invalid' ? 'block' : 'none';
+      }
+      input.value = '';
+      input.type = 'password';
+      if (toggleBtn) toggleBtn.textContent = '👁️';
+
+      let settled = false;
+      function cleanup() {
+        form.removeEventListener('submit', onSubmit);
+        if (toggleBtn) toggleBtn.removeEventListener('click', onToggleVis);
+        if (cancelBtn) cancelBtn.removeEventListener('click', onCancel);
+        if (cancelBtn2) cancelBtn2.removeEventListener('click', onCancel);
+        dialog.removeEventListener('cancel', onCancel);
+      }
+
+      function onToggleVis() {
+        const isPwd = input.type === 'password';
+        input.type = isPwd ? 'text' : 'password';
+        if (toggleBtn) toggleBtn.textContent = isPwd ? '🙈' : '👁️';
+      }
+
+      function onCancel() {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (dialog.open) dialog.close();
+        resolve(null);
+      }
+
+      async function onSubmit(e) {
+        e.preventDefault();
+        if (settled) return;
+        const val = input.value;
+        settled = true;
+        cleanup();
+        if (dialog.open) dialog.close();
+        if (rememberEl && rememberEl.checked && archiveName) {
+          try {
+            await CalibreStorage.setSetting(`zip_pwd_${archiveName}`, val);
+          } catch (err) {}
+        } else if (archiveName) {
+          try {
+            await CalibreStorage.setSetting(`zip_pwd_${archiveName}`, null);
+          } catch (err) {}
+        }
+        resolve(val);
+      }
+
+      form.addEventListener('submit', onSubmit);
+      if (toggleBtn) toggleBtn.addEventListener('click', onToggleVis);
+      if (cancelBtn) cancelBtn.addEventListener('click', onCancel);
+      if (cancelBtn2) cancelBtn2.addEventListener('click', onCancel);
+      dialog.addEventListener('cancel', onCancel);
+
+      if (typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal();
+      } else {
+        dialog.setAttribute('open', '');
+      }
+      setTimeout(() => input.focus(), 50);
+    });
+  }
+
+  async function promptUnlockZip() {
+    if (typeof CalibreDB.unlockZipArchive !== 'function') return;
+    const unlocked = await CalibreDB.unlockZipArchive();
+    updateLocalDirectoryUI();
+    if (!unlocked) return;
+
+    if (!CalibreDB.isLoaded()) {
+      try {
+        const dbFile = await CalibreDB.findMetadataDbInMap();
+        if (dbFile) {
+          const info = CalibreDB.getLocalDirectoryInfo();
+          const zipLibName = `${info.name || 'bibliotheque.zip'} (metadata.db)`;
+          CalibreDB.loadFromArrayBuffer(dbFile.buffer, zipLibName);
+          await CalibreStorage.saveMetadataDB(dbFile.buffer, zipLibName);
+          onZipArchiveConnected({
+            name: info.name,
+            sourceType: 'zip',
+            epubsCount: info.epubsCount,
+            hasMetadataDb: true
+          });
+          return;
+        }
+      } catch (err) {
+        if (err && err.code === 'ZIP_PASSWORD_INVALID') {
+          showToast('Mot de passe ZIP incorrect.', 'error');
+          return;
+        }
+      }
+    }
+
+    showToast('Archive ZIP déverrouillée ! Chargement des jaquettes...', 'success');
+    scheduleVisibleCoversHeal(80);
+  }
+
   function onZipArchiveConnected(res) {
     updateLocalDirectoryUI();
     const cleanTitle = (res.name || 'calibre.zip').replace(/\.zip$/i, '');
     updateHeaderLibraryTitle(cleanTitle);
-    updateDbStatusBadge(`📦 ${res.epubsCount} EPUBs`, 'badge-success');
+
+    if (res.passwordCancelled) {
+      updateDbStatusBadge(`🔐 ${res.name || 'Archive verrouillée'}`, 'badge-warning');
+      showToast('Archive ZIP verrouillée. Saisissez le mot de passe pour charger metadata.db.', 'warning');
+      return;
+    }
+
+    updateDbStatusBadge(`${res.isEncrypted ? '🔓' : '📦'} ${res.epubsCount} EPUBs`, 'badge-success');
 
     if (res.hasMetadataDb) {
       showToast(`✓ Archive ZIP active (${res.epubsCount.toLocaleString('fr-FR')} EPUBs + jaquettes) !`, 'success');
@@ -1678,19 +1806,23 @@ const CalibreApp = (function () {
     const pathDisplay = document.getElementById('dir-path-display');
     const countDisplay = document.getElementById('dir-epubs-count');
     const btnRescan = document.getElementById('btn-rescan-local-dir');
+    const btnUnlockZip = document.getElementById('btn-unlock-zip-pwd');
     const btnDisconnect = document.getElementById('btn-disconnect-local-dir');
     if (!card) return;
 
     const isZip = info.sourceType === 'zip';
-    const prefixIcon = isZip ? '📦 Archive ZIP : ' : '📁 Dossier : ';
+    const prefixIcon = isZip ? (info.isEncrypted ? '🔐 Archive ZIP chiffrée : ' : '📦 Archive ZIP : ') : '📁 Dossier : ';
 
     if (info.status === 'connected') {
       card.className = 'local-dir-card connected';
-      statusBadge.textContent = isZip ? 'Archive ZIP connectée' : 'Dossier connecté';
-      statusBadge.className = 'status-badge badge-success';
+      statusBadge.textContent = isZip
+        ? (info.isPasswordLocked ? 'Archive ZIP verrouillée 🔐' : (info.isEncrypted ? 'Archive ZIP déverrouillée 🔓' : 'Archive ZIP connectée'))
+        : 'Dossier connecté';
+      statusBadge.className = info.isPasswordLocked ? 'status-badge badge-warning' : 'status-badge badge-success';
       pathDisplay.textContent = prefixIcon + (info.name || 'Bibliothèque Calibre');
       countDisplay.textContent = `${info.epubsCount.toLocaleString('fr-FR')} EPUBs indexés (accès direct sans surcharge RAM)`;
       btnRescan.hidden = false;
+      if (btnUnlockZip) btnUnlockZip.hidden = !info.isEncrypted;
       btnDisconnect.hidden = false;
     } else if (info.status === 'needs_permission') {
       card.className = 'local-dir-card';
@@ -1699,6 +1831,7 @@ const CalibreApp = (function () {
       pathDisplay.textContent = `${prefixIcon}${info.name} (Cliquez sur Ré-indexer pour autoriser l'accès)`;
       countDisplay.textContent = "En attente d'autorisation";
       btnRescan.hidden = false;
+      if (btnUnlockZip) btnUnlockZip.hidden = true;
       btnDisconnect.hidden = false;
     } else {
       card.className = 'local-dir-card';
@@ -1707,6 +1840,7 @@ const CalibreApp = (function () {
       pathDisplay.textContent = 'Aucun répertoire local ou fichier .ZIP défini';
       countDisplay.textContent = '0 EPUBs';
       btnRescan.hidden = true;
+      if (btnUnlockZip) btnUnlockZip.hidden = true;
       btnDisconnect.hidden = true;
     }
 
@@ -1719,6 +1853,7 @@ const CalibreApp = (function () {
     if (standbyBanner) {
       if (typeof CalibreDB.needsZipReconnect === 'function' && CalibreDB.needsZipReconnect()) {
         standbyBanner.hidden = false;
+        if (btnReactivate) btnReactivate.onclick = () => reconnectZipArchive();
         if (typeof CalibreDB.needsZipPermission === 'function' && CalibreDB.needsZipPermission()) {
           if (standbyTitle) standbyTitle.textContent = `📦 Archive ZIP « ${info.name || 'Calibre'} » en veille`;
           if (standbyDesc) standbyDesc.textContent = "Cliquez pour réactiver l'accès et afficher immédiatement les jaquettes.";
@@ -1727,6 +1862,14 @@ const CalibreApp = (function () {
           if (standbyTitle) standbyTitle.textContent = `📦 Archive ZIP « ${info.name || 'Calibre'} » non connectée`;
           if (standbyDesc) standbyDesc.textContent = "Re-sélectionnez votre archive .ZIP pour afficher toutes les jaquettes et lire vos livres.";
           if (btnReactivate) btnReactivate.textContent = "📦 Connecter l'archive .ZIP";
+        }
+      } else if (info.isPasswordLocked) {
+        standbyBanner.hidden = false;
+        if (standbyTitle) standbyTitle.textContent = `🔐 Archive ZIP « ${info.name || 'Calibre'} » protégée`;
+        if (standbyDesc) standbyDesc.textContent = "Saisissez le mot de passe du fichier ZIP pour déverrouiller les jaquettes et les EPUBs.";
+        if (btnReactivate) {
+          btnReactivate.textContent = "🔓 Déverrouiller l'archive";
+          btnReactivate.onclick = () => promptUnlockZip();
         }
       } else {
         standbyBanner.hidden = true;
@@ -3314,6 +3457,7 @@ const CalibreApp = (function () {
     defineLocalDirectory,
     defineLocalZipArchive,
     reconnectZipArchive,
+    promptUnlockZip,
     rescanLocalDirectory,
     disconnectLocalDirectory,
     loadDemoDatabase,

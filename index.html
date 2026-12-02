@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
 
-  <link rel="stylesheet" href="./css/app.css?v=2.9">
+  <link rel="stylesheet" href="./css/app.css?v=2.10">
 </head>
 <body>
 
@@ -499,6 +499,9 @@
           <button type="button" id="btn-rescan-local-dir" class="btn btn-secondary" hidden>
             🔄 Ré-indexer les fichiers
           </button>
+          <button type="button" id="btn-unlock-zip-pwd" class="btn btn-secondary" onclick="CalibreApp.promptUnlockZip()" hidden>
+            🔑 Mot de passe ZIP
+          </button>
           <button type="button" id="btn-disconnect-local-dir" class="btn btn-ghost" hidden>
             ✕ Déconnecter
           </button>
@@ -938,6 +941,48 @@
   </dialog>
 
   <!-- =====================================================================
+       12b. ZIP ARCHIVE PASSWORD DIALOG (Déverrouillage archive ZIP chiffrée)
+       ===================================================================== -->
+  <dialog id="zip-password-dialog" class="calibre-dialog" aria-labelledby="zip-pwd-title">
+    <div class="modal-content-card" style="max-width: 440px; width: 92vw; padding: 0; overflow: hidden;">
+      <div class="calibre-detail-topbar">
+        <div class="detail-topbar-left">
+          <span class="detail-topbar-icon" aria-hidden="true">🔐</span>
+          <span id="zip-pwd-title" class="detail-topbar-title">Archive ZIP protégée</span>
+        </div>
+        <div class="detail-topbar-actions">
+          <button type="button" id="zip-pwd-close-btn" class="detail-topbar-btn" aria-label="Fermer">✕</button>
+        </div>
+      </div>
+
+      <form id="zip-password-form" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;">
+        <p id="zip-pwd-desc" style="margin: 0; font-size: 0.88rem; color: var(--text-muted); line-height: 1.45;">
+          L'archive <strong id="zip-pwd-archive-name" style="color: var(--text);">bibliotheque.zip</strong> est chiffrée par un mot de passe.
+        </p>
+
+        <div id="zip-pwd-error" style="display: none; padding: 8px 12px; border-radius: 6px; background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.45); color: #fca5a5; font-size: 0.84rem;">
+          Mot de passe incorrect. Veuillez réessayer.
+        </div>
+
+        <div style="position: relative; display: flex; align-items: center;">
+          <input type="password" id="zip-pwd-input" class="adv-input" placeholder="Saisissez le mot de passe du fichier ZIP" autocomplete="current-password" required style="padding-right: 40px;">
+          <button type="button" id="zip-pwd-toggle-vis" aria-label="Afficher ou masquer le mot de passe" style="position: absolute; right: 8px; background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 1rem; padding: 4px;">👁️</button>
+        </div>
+
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 0.84rem; color: var(--text-muted); cursor: pointer;">
+          <input type="checkbox" id="zip-pwd-remember" checked>
+          <span>Mémoriser le mot de passe sur cet appareil</span>
+        </label>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
+          <button type="button" id="zip-pwd-cancel-btn" class="btn btn-secondary">Annuler</button>
+          <button type="submit" class="btn btn-primary">🔓 Déverrouiller</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- =====================================================================
        13. CALIBRE BUILT-IN E-BOOK VIEWER (shot2_viewer.png)
        ===================================================================== -->
   <dialog id="reader-dialog" closedby="any" aria-label="Visionneuse de livre numérique Calibre">
@@ -1002,9 +1047,9 @@
   <script src="./lib/epub.min.js"></script>
 
   <!-- Application Modules -->
-  <script src="./js/storage.js?v=2.9"></script>
-  <script src="./js/calibre-db.js?v=2.9"></script>
-  <script src="./js/reader-epub.js?v=2.9"></script>
-  <script src="./js/app.js?v=2.9"></script>
+  <script src="./js/storage.js?v=2.10"></script>
+  <script src="./js/calibre-db.js?v=2.10"></script>
+  <script src="./js/reader-epub.js?v=2.10"></script>
+  <script src="./js/app.js?v=2.10"></script>
 </body>
 </html>

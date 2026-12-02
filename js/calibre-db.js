@@ -27,6 +27,11 @@ const CalibreDB = (function () {
   const bookIdEpubMap = new Map();   // Calibre numeric bookId (e.g. 34967) -> epub handle/entry
   let lastZipError = null;
   let lastHandleRefreshTime = 0;
+  let zipPassword = null;
+  let zipHasEncryptedEntries = false;
+  let zipPasswordPromptCallback = null;
+  let pendingPasswordRequest = null;
+  let zipPasswordPromptDismissed = false;
 
   // Bounded LRU Cache of cover ObjectURLs (bookId -> objectUrl) to keep RAM < 15 MB
   const MAX_COVER_URL_CACHE = 180;
@@ -436,8 +441,275 @@ const CalibreDB = (function () {
     }
   }
 
+  function createZipError(code, message) {
+    const err = new Error(message);
+    err.code = code;
+    return err;
+  }
+
+  // Standard CRC32 table for ZipCrypto key schedule
+  const ZIP_CRC32_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function decryptZipCrypto(encryptedBytes, password, crc32, lastModTime, gpFlags) {
+    if (!encryptedBytes || encryptedBytes.length < 12) {
+      throw createZipError('ZIP_CORRUPT', 'En-tête ZipCrypto trop court.');
+    }
+    const pwdBytes = new TextEncoder().encode(password || '');
+    let k0 = 0x12345678;
+    let k1 = 0x23456789;
+    let k2 = 0x34567890;
+
+    function updateKeys(b) {
+      k0 = ((k0 >>> 8) ^ ZIP_CRC32_TABLE[(k0 ^ b) & 0xff]) >>> 0;
+      k1 = (k1 + (k0 & 0xff)) >>> 0;
+      k1 = (Math.imul(k1, 134775813) + 1) >>> 0;
+      k2 = ((k2 >>> 8) ^ ZIP_CRC32_TABLE[(k2 ^ (k1 >>> 24)) & 0xff]) >>> 0;
+    }
+
+    function decryptByte() {
+      const temp = (k2 | 2) >>> 0;
+      return (Math.imul(temp, temp ^ 1) >>> 8) & 0xff;
+    }
+
+    for (let i = 0; i < pwdBytes.length; i++) {
+      updateKeys(pwdBytes[i]);
+    }
+
+    let checkByte = 0;
+    for (let i = 0; i < 12; i++) {
+      const c = encryptedBytes[i] ^ decryptByte();
+      updateKeys(c);
+      checkByte = c;
+    }
+
+    const expectedCrcByte = (crc32 >>> 24) & 0xff;
+    const expectedTimeByte = (lastModTime >>> 8) & 0xff;
+    const isValid = (gpFlags & 0x0008) !== 0
+      ? (checkByte === expectedTimeByte || checkByte === expectedCrcByte)
+      : (checkByte === expectedCrcByte);
+
+    if (!isValid) {
+      throw createZipError('ZIP_PASSWORD_INVALID', 'Mot de passe ZIP incorrect (ZipCrypto).');
+    }
+
+    const out = new Uint8Array(encryptedBytes.length - 12);
+    for (let i = 12; i < encryptedBytes.length; i++) {
+      const c = encryptedBytes[i] ^ decryptByte();
+      updateKeys(c);
+      out[i - 12] = c;
+    }
+    return out;
+  }
+
+  // Compact FIPS-197 AES-128/192/256 block cipher for WinZip AES-CTR (little-endian counter starting at 1)
+  const AES_SBOX = new Uint8Array([
+    0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+    0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+    0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+    0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+    0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+    0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+    0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+    0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+    0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+    0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+    0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+    0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+    0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+    0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+    0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+    0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16
+  ]);
+  const AES_RCON = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
+
+  function aesExpandKey(keyBytes) {
+    const Nk = keyBytes.length / 4;
+    const Nr = Nk + 6;
+    const w = new Uint8Array(4 * 4 * (Nr + 1));
+    w.set(keyBytes);
+    for (let i = Nk; i < 4 * (Nr + 1); i++) {
+      let t0 = w[(i - 1) * 4];
+      let t1 = w[(i - 1) * 4 + 1];
+      let t2 = w[(i - 1) * 4 + 2];
+      let t3 = w[(i - 1) * 4 + 3];
+      if (i % Nk === 0) {
+        const tmp = t0;
+        t0 = AES_SBOX[t1] ^ AES_RCON[i / Nk - 1];
+        t1 = AES_SBOX[t2];
+        t2 = AES_SBOX[t3];
+        t3 = AES_SBOX[tmp];
+      } else if (Nk > 6 && i % Nk === 4) {
+        t0 = AES_SBOX[t0];
+        t1 = AES_SBOX[t1];
+        t2 = AES_SBOX[t2];
+        t3 = AES_SBOX[t3];
+      }
+      const p = (i - Nk) * 4;
+      const c = i * 4;
+      w[c] = w[p] ^ t0;
+      w[c + 1] = w[p + 1] ^ t1;
+      w[c + 2] = w[p + 2] ^ t2;
+      w[c + 3] = w[p + 3] ^ t3;
+    }
+    return { w, Nr };
+  }
+
+  function aesEncryptBlock(input, out, w, Nr) {
+    const s = new Uint8Array(16);
+    for (let i = 0; i < 16; i++) s[i] = input[i] ^ w[i];
+
+    const xtime = (x) => ((x << 1) ^ ((x & 0x80) ? 0x1b : 0)) & 0xff;
+    for (let round = 1; round <= Nr; round++) {
+      // SubBytes + ShiftRows
+      const b0 = AES_SBOX[s[0]],  b1 = AES_SBOX[s[5]],  b2 = AES_SBOX[s[10]], b3 = AES_SBOX[s[15]];
+      const b4 = AES_SBOX[s[4]],  b5 = AES_SBOX[s[9]],  b6 = AES_SBOX[s[14]], b7 = AES_SBOX[s[3]];
+      const b8 = AES_SBOX[s[8]],  b9 = AES_SBOX[s[13]], b10 = AES_SBOX[s[2]], b11 = AES_SBOX[s[7]];
+      const b12 = AES_SBOX[s[12]], b13 = AES_SBOX[s[1]], b14 = AES_SBOX[s[6]], b15 = AES_SBOX[s[11]];
+
+      const rk = round * 16;
+      if (round < Nr) {
+        // MixColumns + AddRoundKey
+        const mix = (a, b, c, d, o) => {
+          const t = a ^ b ^ c ^ d;
+          s[o]     = a ^ t ^ xtime(a ^ b) ^ w[rk + o];
+          s[o + 1] = b ^ t ^ xtime(b ^ c) ^ w[rk + o + 1];
+          s[o + 2] = c ^ t ^ xtime(c ^ d) ^ w[rk + o + 2];
+          s[o + 3] = d ^ t ^ xtime(d ^ a) ^ w[rk + o + 3];
+        };
+        mix(b0, b1, b2, b3, 0);
+        mix(b4, b5, b6, b7, 4);
+        mix(b8, b9, b10, b11, 8);
+        mix(b12, b13, b14, b15, 12);
+      } else {
+        const last = [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15];
+        for (let i = 0; i < 16; i++) out[i] = last[i] ^ w[rk + i];
+      }
+    }
+  }
+
+  function aesCtrWinZipDecrypt(aesKeyBytes, cipherData) {
+    const { w, Nr } = aesExpandKey(aesKeyBytes);
+    const counter = new Uint8Array(16);
+    counter[0] = 1; // WinZip AES-CTR starts at little-endian counter 1
+    const keystream = new Uint8Array(16);
+    const out = new Uint8Array(cipherData.length);
+
+    for (let offset = 0; offset < cipherData.length; offset += 16) {
+      aesEncryptBlock(counter, keystream, w, Nr);
+      const end = Math.min(16, cipherData.length - offset);
+      for (let j = 0; j < end; j++) {
+        out[offset + j] = cipherData[offset + j] ^ keystream[j];
+      }
+      // Increment 128-bit little-endian counter
+      for (let k = 0; k < 16; k++) {
+        if (++counter[k] !== 0) break;
+      }
+    }
+    return out;
+  }
+
+  async function decryptWinZipAes(encryptedBytes, password, aesStrength) {
+    const cfg = {
+      1: { saltLen: 8, keyLen: 16 },
+      2: { saltLen: 12, keyLen: 24 },
+      3: { saltLen: 16, keyLen: 32 }
+    }[aesStrength || 3];
+
+    if (!cfg) {
+      throw createZipError('ZIP_UNSUPPORTED_AES', `Force AES (${aesStrength}) non supportée.`);
+    }
+    const minLen = cfg.saltLen + 2 + 10;
+    if (!encryptedBytes || encryptedBytes.length < minLen) {
+      throw createZipError('ZIP_CORRUPT', 'Données WinZip AES incomplètes.');
+    }
+
+    const salt = encryptedBytes.subarray(0, cfg.saltLen);
+    const pwVerify = encryptedBytes.subarray(cfg.saltLen, cfg.saltLen + 2);
+    const cipherData = encryptedBytes.subarray(cfg.saltLen + 2, encryptedBytes.length - 10);
+    const authCode = encryptedBytes.subarray(encryptedBytes.length - 10);
+
+    const pwdBytes = new TextEncoder().encode(password || '');
+    const baseKey = await crypto.subtle.importKey('raw', pwdBytes, 'PBKDF2', false, ['deriveBits']);
+    const derivedBits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt, iterations: 1000, hash: 'SHA-1' },
+      baseKey,
+      (cfg.keyLen * 2 + 2) * 8
+    );
+    const derived = new Uint8Array(derivedBits);
+
+    if (derived[cfg.keyLen * 2] !== pwVerify[0] || derived[cfg.keyLen * 2 + 1] !== pwVerify[1]) {
+      throw createZipError('ZIP_PASSWORD_INVALID', 'Mot de passe ZIP incorrect (AES).');
+    }
+
+    const aesKey = derived.subarray(0, cfg.keyLen);
+    const hmacKeyBytes = derived.subarray(cfg.keyLen, cfg.keyLen * 2);
+
+    // Verify HMAC-SHA1-80 authentication tag
+    const hmacKey = await crypto.subtle.importKey(
+      'raw',
+      hmacKeyBytes,
+      { name: 'HMAC', hash: 'SHA-1' },
+      false,
+      ['sign']
+    );
+    const macBuf = await crypto.subtle.sign('HMAC', hmacKey, cipherData);
+    const macBytes = new Uint8Array(macBuf);
+    for (let i = 0; i < 10; i++) {
+      if (macBytes[i] !== authCode[i]) {
+        throw createZipError('ZIP_PASSWORD_INVALID', 'Mot de passe ZIP incorrect ou signature HMAC invalide.');
+      }
+    }
+
+    return aesCtrWinZipDecrypt(aesKey, cipherData);
+  }
+
+  async function ensureZipPassword(reason = 'required') {
+    if (reason === 'required' && zipPassword !== null) {
+      return true;
+    }
+    if (reason === 'required' && zipPasswordPromptDismissed) {
+      return false;
+    }
+    if (pendingPasswordRequest) {
+      return pendingPasswordRequest;
+    }
+    if (typeof zipPasswordPromptCallback !== 'function') {
+      throw createZipError('ZIP_PASSWORD_REQUIRED', 'Cette archive ZIP est protégée par un mot de passe.');
+    }
+
+    pendingPasswordRequest = (async () => {
+      try {
+        const pwd = await zipPasswordPromptCallback({
+          archiveName: localDirectoryName || 'archive.zip',
+          reason
+        });
+        if (pwd === null || pwd === undefined) {
+          zipPasswordPromptDismissed = true;
+          return false;
+        }
+        zipPassword = String(pwd);
+        zipPasswordPromptDismissed = false;
+        return true;
+      } finally {
+        pendingPasswordRequest = null;
+      }
+    })();
+
+    return pendingPasswordRequest;
+  }
+
   /**
-   * Perform a single slice + decompress attempt against a live File reference
+   * Perform a single slice + optional decryption + decompress attempt against a live File reference
    */
   async function readAndDecompressZipEntry(activeFile, entry) {
     const lhBuf = await activeFile.slice(entry.localHeaderOffset, entry.localHeaderOffset + 30).arrayBuffer();
@@ -462,13 +734,52 @@ const CalibreDB = (function () {
     };
     const mimeType = mimeMap[ext] || 'application/octet-stream';
 
-    if (entry.compressionMethod === 0) {
-      const storeBuf = await rawSlice.arrayBuffer();
+    let payloadBytes = null;
+    let effectiveMethod = entry.compressionMethod;
+
+    if (entry.isEncrypted || (entry.gpFlags & 0x0001) !== 0) {
+      if (zipPassword === null) {
+        throw createZipError('ZIP_PASSWORD_REQUIRED', 'Mot de passe requis pour déchiffrer ' + entry.name);
+      }
+      const encBuf = await rawSlice.arrayBuffer();
+      const encBytes = new Uint8Array(encBuf);
+
+      if (entry.compressionMethod === 99) {
+        let strength = entry.aesStrength;
+        let actualMethod = entry.aesActualMethod;
+        if ((!strength || actualMethod === undefined) && localExtraLen > 0) {
+          const lxBuf = await activeFile.slice(
+            entry.localHeaderOffset + 30 + localNameLen,
+            entry.localHeaderOffset + 30 + localNameLen + localExtraLen
+          ).arrayBuffer();
+          const lxView = new DataView(lxBuf);
+          const lxBytes = new Uint8Array(lxBuf);
+          let p = 0;
+          while (p + 4 <= lxBuf.byteLength) {
+            const hId = lxView.getUint16(p, true);
+            const dSz = lxView.getUint16(p + 2, true);
+            if (hId === 0x9901 && dSz >= 7 && p + 4 + dSz <= lxBuf.byteLength) {
+              strength = lxBytes[p + 8];
+              actualMethod = lxView.getUint16(p + 9, true);
+              break;
+            }
+            p += 4 + dSz;
+          }
+        }
+        payloadBytes = await decryptWinZipAes(encBytes, zipPassword, strength || 3);
+        effectiveMethod = actualMethod !== undefined ? actualMethod : 8;
+      } else {
+        payloadBytes = decryptZipCrypto(encBytes, zipPassword, entry.crc32 || 0, entry.lastModTime || 0, entry.gpFlags || 0);
+      }
+    }
+
+    if (effectiveMethod === 0) {
+      const storeBuf = payloadBytes ? payloadBytes : await rawSlice.arrayBuffer();
       return new File([storeBuf], entry.name, { type: mimeType });
     }
 
-    if (entry.compressionMethod === 8) {
-      const compBuf = await rawSlice.arrayBuffer();
+    if (effectiveMethod === 8) {
+      const compBuf = payloadBytes ? payloadBytes : await rawSlice.arrayBuffer();
       if (typeof DecompressionStream === 'function') {
         const ds = new DecompressionStream('deflate-raw');
         const memStream = new Blob([compBuf]).stream().pipeThrough(ds);
@@ -478,15 +789,23 @@ const CalibreDB = (function () {
       throw new Error('DecompressionStream non supporté sur ce navigateur.');
     }
 
-    throw new Error(`Méthode de compression ZIP (${entry.compressionMethod}) non supportée.`);
+    throw new Error(`Méthode de compression ZIP (${effectiveMethod}) non supportée.`);
   }
 
   /**
    * High-Performance Self-Healing Random-Access ZIP Entry Extractor
-   * Automatically refreshes stale File handles and bounds execution with a watchdog timeout.
+   * Automatically refreshes stale File handles, prompts for ZIP password if encrypted,
+   * and bounds execution with a watchdog timeout.
    */
   async function extractZipEntryToFile(entry, highPriority = false) {
     if (!entry) return null;
+
+    if (entry.isEncrypted && zipPassword === null) {
+      const ok = await ensureZipPassword('required');
+      if (!ok) {
+        throw createZipError('ZIP_PASSWORD_CANCELLED', 'Déverrouillage ZIP annulé.');
+      }
+    }
 
     const gotSlot = await acquireZipSlot(highPriority);
     if (!gotSlot) {
@@ -494,7 +813,7 @@ const CalibreDB = (function () {
       return null;
     }
 
-    const timeoutMs = entry.compressedSize > 2 * 1024 * 1024 ? 12000 : 4500;
+    const timeoutMs = entry.compressedSize > 2 * 1024 * 1024 ? 15000 : 5500;
     try {
       let activeFile = await getFreshZipFile(false);
       if (!activeFile) return null;
@@ -506,6 +825,18 @@ const CalibreDB = (function () {
           `extraction ZIP ${entry.name}`
         );
       } catch (firstErr) {
+        if (firstErr && (firstErr.code === 'ZIP_PASSWORD_INVALID' || firstErr.code === 'ZIP_PASSWORD_REQUIRED')) {
+          zipPassword = null;
+          zipPasswordPromptDismissed = false;
+          const ok = await ensureZipPassword(firstErr.code === 'ZIP_PASSWORD_INVALID' ? 'invalid' : 'required');
+          if (!ok) throw createZipError('ZIP_PASSWORD_CANCELLED', 'Déverrouillage ZIP annulé.');
+          return await withTimeout(
+            readAndDecompressZipEntry(activeFile, entry),
+            timeoutMs,
+            `retry password ZIP ${entry.name}`
+          );
+        }
+
         // Automatic transparent self-healing: force-refresh the File snapshot from localZipHandle / input and retry once!
         activeFile = await getFreshZipFile(true);
         if (!activeFile) throw firstErr;
@@ -517,7 +848,9 @@ const CalibreDB = (function () {
       }
     } catch (err) {
       lastZipError = err.message || String(err);
-      console.warn('Erreur extraction entrée ZIP (après auto-refresh):', entry.name, err);
+      if (!err || err.code !== 'ZIP_PASSWORD_CANCELLED') {
+        console.warn('Erreur extraction entrée ZIP:', entry.name, err);
+      }
       throw err;
     } finally {
       releaseZipSlot();
@@ -537,6 +870,8 @@ const CalibreDB = (function () {
     localZipFile = zipFile;
     lastHandleRefreshTime = Date.now();
     lastZipError = null;
+    zipHasEncryptedEntries = false;
+    zipPasswordPromptDismissed = false;
 
     const fileSize = zipFile.size;
     if (fileSize < 22) {
@@ -593,12 +928,15 @@ const CalibreDB = (function () {
 
       const gpFlags = cdView.getUint16(ptr + 8, true);
       const compressionMethod = cdView.getUint16(ptr + 10, true);
+      const lastModTime = cdView.getUint16(ptr + 12, true);
+      const crc32 = cdView.getUint32(ptr + 16, true);
       let compressedSize = cdView.getUint32(ptr + 20, true);
       let uncompressedSize = cdView.getUint32(ptr + 24, true);
       const nameLen = cdView.getUint16(ptr + 28, true);
       const extraLen = cdView.getUint16(ptr + 30, true);
       const commentLen = cdView.getUint16(ptr + 32, true);
       let localHeaderOffset = cdView.getUint32(ptr + 42, true);
+      const isEncrypted = (gpFlags & 0x0001) !== 0;
 
       const nameBytes = cdBytes.subarray(ptr + 46, ptr + 46 + nameLen);
       // Skip directories (ending with '/' = 0x2F) and .opf files to save 60% RAM on Android
@@ -611,12 +949,16 @@ const CalibreDB = (function () {
 
       if (lastByte !== 0x2F && !isOpf) {
         totalFilesCount++;
+        if (isEncrypted) zipHasEncryptedEntries = true;
         const rawZipPath = decodeZipFilename(nameBytes, gpFlags);
 
-        // Parse ZIP64 Extra Field (0x0001) if any 32-bit field overflowed (0xFFFFFFFF)
+        let aesStrength = 0;
+        let aesActualMethod = undefined;
+
+        // Parse ZIP64 (0x0001) and WinZip AES (0x9901) Extra Fields
         if (
           extraLen > 0 &&
-          (uncompressedSize === 0xFFFFFFFF || compressedSize === 0xFFFFFFFF || localHeaderOffset === 0xFFFFFFFF)
+          (compressionMethod === 99 || uncompressedSize === 0xFFFFFFFF || compressedSize === 0xFFFFFFFF || localHeaderOffset === 0xFFFFFFFF)
         ) {
           let ePtr = ptr + 46 + nameLen;
           const eEnd = ePtr + extraLen;
@@ -637,7 +979,9 @@ const CalibreDB = (function () {
                 localHeaderOffset = Number(cdView.getBigUint64(fPtr, true));
                 fPtr += 8;
               }
-              break;
+            } else if (headerId === 0x9901 && dataSize >= 7 && ePtr + 4 + dataSize <= eEnd) {
+              aesStrength = cdBytes[ePtr + 8];
+              aesActualMethod = cdView.getUint16(ePtr + 9, true);
             }
             ePtr += 4 + dataSize;
           }
@@ -653,6 +997,12 @@ const CalibreDB = (function () {
         rawEntries.push({
           rawZipPath,
           normFullPath,
+          gpFlags,
+          lastModTime,
+          crc32,
+          isEncrypted,
+          aesStrength,
+          aesActualMethod,
           compressionMethod,
           compressedSize,
           uncompressedSize,
@@ -681,6 +1031,12 @@ const CalibreDB = (function () {
         isZipEntry: true,
         name: baseName,
         normPath: relNormPath,
+        gpFlags: item.gpFlags,
+        lastModTime: item.lastModTime,
+        crc32: item.crc32,
+        isEncrypted: item.isEncrypted,
+        aesStrength: item.aesStrength,
+        aesActualMethod: item.aesActualMethod,
         compressionMethod: item.compressionMethod,
         compressedSize: item.compressedSize,
         uncompressedSize: item.uncompressedSize,
@@ -719,7 +1075,8 @@ const CalibreDB = (function () {
     return {
       filesCount: totalFilesCount,
       epubsCount: epubsCount,
-      hasMetadataDb: localFileMap.has('metadata.db')
+      hasMetadataDb: localFileMap.has('metadata.db'),
+      isEncrypted: zipHasEncryptedEntries
     };
   }
 
@@ -894,6 +1251,8 @@ const CalibreDB = (function () {
       localSourceType = 'zip';
       localDirectoryName = file.name || 'bibliotheque.zip';
       localDirectoryStatus = 'connected';
+      zipPassword = null;
+      zipPasswordPromptDismissed = false;
 
       const stats = await parseAndIndexZipFile(file);
       await CalibreStorage.setSetting('last_library_source', {
@@ -903,8 +1262,35 @@ const CalibreDB = (function () {
         savedAt: Date.now()
       });
 
+      // If this ZIP has encrypted entries, try restoring saved password if user opted to remember it
+      if (stats.isEncrypted) {
+        try {
+          const savedPwd = await CalibreStorage.getSetting(`zip_pwd_${localDirectoryName}`, null);
+          if (typeof savedPwd === 'string' && savedPwd.length > 0) {
+            zipPassword = savedPwd;
+          }
+        } catch (e) {}
+      }
+
       // Automatically extract and load metadata.db if present at the root of the ZIP!
-      const dbFile = await this.findMetadataDbInMap();
+      let dbFile = null;
+      try {
+        dbFile = await this.findMetadataDbInMap();
+      } catch (err) {
+        if (err && err.code === 'ZIP_PASSWORD_CANCELLED') {
+          return {
+            name: localDirectoryName,
+            sourceType: 'zip',
+            filesIndexed: stats.filesCount,
+            epubsCount: stats.epubsCount,
+            hasMetadataDb: false,
+            isEncrypted: stats.isEncrypted,
+            passwordCancelled: true
+          };
+        }
+        throw err;
+      }
+
       if (dbFile) {
         const zipLibName = `${localDirectoryName} (metadata.db)`;
         this.loadFromArrayBuffer(dbFile.buffer, zipLibName);
@@ -916,7 +1302,8 @@ const CalibreDB = (function () {
         sourceType: 'zip',
         filesIndexed: stats.filesCount,
         epubsCount: stats.epubsCount,
-        hasMetadataDb: dbFile !== null
+        hasMetadataDb: dbFile !== null,
+        isEncrypted: stats.isEncrypted
       };
     },
 
@@ -958,6 +1345,7 @@ const CalibreDB = (function () {
      * Remove the local directory or ZIP archive connection
      */
     async removeLocalDirectory() {
+      const oldName = localDirectoryName;
       localDirectoryHandle = null;
       localZipHandle = null;
       localZipFile = null;
@@ -969,11 +1357,38 @@ const CalibreDB = (function () {
       coverIndex.clear();
       bookIdCoverMap.clear();
       bookIdEpubMap.clear();
-      localZipFile = zipFile;
-    lastHandleRefreshTime = Date.now();
-    lastZipError = null;
+      lastHandleRefreshTime = Date.now();
+      lastZipError = null;
+      zipPassword = null;
+      zipHasEncryptedEntries = false;
+      zipPasswordPromptDismissed = false;
       await CalibreStorage.removeDirectoryHandle();
       await CalibreStorage.removeZipFileHandle();
+      if (oldName) {
+        try { await CalibreStorage.setSetting(`zip_pwd_${oldName}`, null); } catch (e) {}
+      }
+    },
+
+    setZipPasswordPrompt(callback) {
+      zipPasswordPromptCallback = callback;
+    },
+
+    setZipPassword(password) {
+      zipPassword = password !== null && password !== undefined ? String(password) : null;
+      zipPasswordPromptDismissed = false;
+    },
+
+    isZipEncrypted() {
+      return Boolean(localSourceType === 'zip' && zipHasEncryptedEntries);
+    },
+
+    isZipPasswordLocked() {
+      return Boolean(localSourceType === 'zip' && zipHasEncryptedEntries && zipPassword === null);
+    },
+
+    async unlockZipArchive() {
+      zipPasswordPromptDismissed = false;
+      return ensureZipPassword(zipPassword === null ? 'required' : 'change');
     },
 
     getLocalDirectoryInfo() {
@@ -989,6 +1404,8 @@ const CalibreDB = (function () {
           : (localSourceType === 'zip' ? Math.ceil(epubIndex.size / 2) : epubIndex.size),
         coversCount: bookIdCoverMap.size || coverIndex.size,
         lastError: lastZipError,
+        isEncrypted: zipHasEncryptedEntries,
+        isPasswordLocked: Boolean(zipHasEncryptedEntries && zipPassword === null),
         isZipMetadataOnly: localDirectoryStatus !== 'connected' && String(dbName || '').toLowerCase().includes('.zip')
       };
     },
@@ -2356,6 +2773,14 @@ const CalibreDB = (function () {
             localDirectoryStatus = 'connected';
             lastHandleRefreshTime = Date.now();
             const stats = await parseAndIndexZipFile(localZipFile);
+            if (stats.isEncrypted && zipPassword === null) {
+              try {
+                const savedPwd = await CalibreStorage.getSetting(`zip_pwd_${localDirectoryName}`, null);
+                if (typeof savedPwd === 'string' && savedPwd.length > 0) {
+                  zipPassword = savedPwd;
+                }
+              } catch (e) {}
+            }
             return { success: true, stats };
           }
         } catch (e) {
