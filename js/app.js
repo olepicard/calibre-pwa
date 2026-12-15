@@ -38,6 +38,7 @@ const CalibreApp = (function () {
     viewMode: 'grid',         // 'grid' | 'table' | 'list'
     theme: 'dark',            // 'dark' | 'light' | 'sepia'
     selectedBookId: null,
+    detailBookList: null,     // Selection list from previous screen for Prev/Next navigation
     coverFlowIndex: 0,
     showCoverFlow: true,
     showActionToolbar: true,
@@ -467,6 +468,16 @@ const CalibreApp = (function () {
 
     const categories = [
       {
+        key: 'tags',
+        icon: '🏷️',
+        label: 'Étiquettes',
+        items: filterItems(CalibreDB.getTags({ search: q, limit: 200 })),
+        onSelect: (item) => {
+          resetCategoryFilters();
+          state.selectedTag = { id: item.id, name: item.name };
+        }
+      },
+      {
         key: 'authors',
         icon: '👤',
         label: 'Auteurs',
@@ -524,16 +535,6 @@ const CalibreApp = (function () {
         onSelect: (item) => {
           resetCategoryFilters();
           state.selectedRating = item.stars;
-        }
-      },
-      {
-        key: 'tags',
-        icon: '🏷️',
-        label: 'Étiquettes',
-        items: filterItems(CalibreDB.getTags({ search: q, limit: 200 })),
-        onSelect: (item) => {
-          resetCategoryFilters();
-          state.selectedTag = { id: item.id, name: item.name };
         }
       },
       {
@@ -1913,7 +1914,7 @@ const CalibreApp = (function () {
     scrollContainer.innerHTML = '';
 
     for (const book of booksList) {
-      scrollContainer.appendChild(createBookCardElement(book));
+      scrollContainer.appendChild(createBookCardElement(book, booksList));
     }
   }
 
@@ -2048,7 +2049,7 @@ const CalibreApp = (function () {
   /**
    * Create Calibre Book Card Element (Grid & List views)
    */
-  function createBookCardElement(book) {
+  function createBookCardElement(book, contextList = null) {
     const card = document.createElement('article');
     card.className = 'book-card' + (Number(book.id) === state.selectedBookId ? ' is-selected' : '');
     card.dataset.bookId = book.id;
@@ -2123,7 +2124,7 @@ const CalibreApp = (function () {
         } catch (e) {}
       }
       selectBookInCatalog(book.id, true);
-      openBookDetail(book.id);
+      openBookDetail(book.id, contextList || state.books);
     });
 
     return card;
@@ -2150,9 +2151,9 @@ const CalibreApp = (function () {
     tr.innerHTML = `
       <td class="col-num" data-value="${rowNumber}">${rowNumber}</td>
       <td class="col-title" data-value="${escapeHtml(book.title)}">${escapeHtml(book.title)}</td>
+      <td class="col-tags">${escapeHtml(tagsStr)}</td>
       <td class="col-author" data-value="${escapeHtml(book.authors)}">${escapeHtml(book.authors)}</td>
       <td class="col-rating" data-value="${starsCount}">${starsStr}</td>
-      <td class="col-tags">${escapeHtml(tagsStr)}</td>
       <td class="col-series" data-value="${escapeHtml(seriesStr)}">${escapeHtml(seriesStr)}</td>
       <td class="col-publisher">${escapeHtml(book.publisher || '')}</td>
       <td class="col-date" data-value="${escapeHtml(dateRaw)}">${escapeHtml(dateFormatted)}</td>
@@ -2161,14 +2162,14 @@ const CalibreApp = (function () {
 
     tr.addEventListener('click', () => {
       if (state.selectedBookId === Number(book.id)) {
-        openBookDetail(book.id);
+        openBookDetail(book.id, state.books);
       } else {
         selectBookInCatalog(book.id, true);
       }
     });
 
     tr.addEventListener('dblclick', () => {
-      openBookDetail(book.id);
+      openBookDetail(book.id, state.books);
     });
 
     return tr;
@@ -2286,7 +2287,7 @@ const CalibreApp = (function () {
     }
 
     res.books.forEach((book, i) => {
-      if (container) container.appendChild(createBookCardElement(book));
+      if (container) container.appendChild(createBookCardElement(book, state.books));
       if (tbody) tbody.appendChild(createCalibreTableRow(book, prevCount + i + 1));
     });
 
@@ -2315,7 +2316,7 @@ const CalibreApp = (function () {
   /**
    * Open Calibre Content Server Book Details Sheet (shot5_web_content_server.png)
    */
-  async function openBookDetail(bookId) {
+  async function openBookDetail(bookId, contextList = null) {
     if (typeof CalibreDB.needsZipPermission === 'function' && CalibreDB.needsZipPermission()) {
       try {
         const permRes = await CalibreDB.requestZipPermission();
@@ -2326,11 +2327,41 @@ const CalibreApp = (function () {
       } catch (e) {}
     }
 
+    if (Array.isArray(contextList) && contextList.length > 0) {
+      state.detailBookList = contextList;
+    } else if (!Array.isArray(state.detailBookList) || state.detailBookList.length === 0) {
+      state.detailBookList = state.books;
+    }
+
     state.selectedBookId = Number(bookId);
     selectBookInCatalog(bookId, true);
 
     const dialog = document.getElementById('book-detail-dialog');
     if (!dialog) return;
+
+    // Update Prev / Next selection navigation buttons & counter
+    const navList = (Array.isArray(state.detailBookList) && state.detailBookList.length > 0)
+      ? state.detailBookList
+      : state.books;
+    const navIdx = navList.findIndex((b) => Number(b.id) === state.selectedBookId);
+    const hasNav = navList.length > 1 && navIdx !== -1;
+    const prevFooterBtn = document.getElementById('detail-nav-prev-btn');
+    const nextFooterBtn = document.getElementById('detail-nav-next-btn');
+    const prevTopBtn = document.getElementById('detail-top-prev-btn');
+    const nextTopBtn = document.getElementById('detail-top-next-btn');
+    const navCounter = document.getElementById('detail-nav-counter');
+
+    if (prevFooterBtn) prevFooterBtn.disabled = !hasNav;
+    if (nextFooterBtn) nextFooterBtn.disabled = !hasNav;
+    if (prevTopBtn) prevTopBtn.disabled = !hasNav;
+    if (nextTopBtn) nextTopBtn.disabled = !hasNav;
+    if (navCounter) {
+      navCounter.textContent = navIdx !== -1 ? `${navIdx + 1} / ${navList.length}` : '';
+    }
+
+    // Reset detail scroll position to top when navigating between books
+    const detailBody = dialog.querySelector('.calibre-detail-body');
+    if (detailBody) detailBody.scrollTop = 0;
 
     const details = CalibreDB.getBookDetails(bookId);
     if (!details) {
@@ -2704,13 +2735,16 @@ const CalibreApp = (function () {
    * (Matches shot5_web_content_server.png cover arrows)
    */
   function navigateDetailBook(delta) {
-    if (!state.books.length || !state.selectedBookId) return;
-    const curIdx = state.books.findIndex((b) => Number(b.id) === state.selectedBookId);
+    const list = (Array.isArray(state.detailBookList) && state.detailBookList.length > 0)
+      ? state.detailBookList
+      : state.books;
+    if (!list.length || !state.selectedBookId) return;
+    const curIdx = list.findIndex((b) => Number(b.id) === state.selectedBookId);
     if (curIdx === -1) return;
-    const nextIdx = (curIdx + delta + state.books.length) % state.books.length;
-    const targetBook = state.books[nextIdx];
+    const nextIdx = (curIdx + delta + list.length) % list.length;
+    const targetBook = list[nextIdx];
     if (targetBook) {
-      openBookDetail(targetBook.id);
+      openBookDetail(targetBook.id, list);
     }
   }
 
@@ -3022,7 +3056,7 @@ const CalibreApp = (function () {
       booksContainer.innerHTML = '<p style="color: var(--text-muted); padding: 16px;">Cette étagère est vide. Ajoutez-y des livres depuis leur fiche détaillée !</p>';
     } else {
       for (const book of books) {
-        booksContainer.appendChild(createBookCardElement(book));
+        booksContainer.appendChild(createBookCardElement(book, books));
       }
     }
 
@@ -3094,7 +3128,7 @@ const CalibreApp = (function () {
     container.innerHTML = '';
 
     for (const book of details.books) {
-      container.appendChild(createBookCardElement(book));
+      container.appendChild(createBookCardElement(book, details.books));
     }
 
     document.getElementById('authors-main-view').hidden = true;
@@ -3139,7 +3173,7 @@ const CalibreApp = (function () {
     container.innerHTML = '';
 
     for (const book of details.books) {
-      container.appendChild(createBookCardElement(book));
+      container.appendChild(createBookCardElement(book, details.books));
     }
 
     document.getElementById('series-main-view').hidden = true;

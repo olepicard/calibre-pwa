@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
 
-  <link rel="stylesheet" href="./css/app.css?v=2.10">
+  <link rel="stylesheet" href="./css/app.css?v=2.11">
 </head>
 <body>
 
@@ -355,13 +355,13 @@
               <th scope="col" class="col-title" data-sort-col="title" data-type="text">
                 <button type="button" onclick="CalibreApp.sortTableByColumn('title', this)">Titre</button>
               </th>
+              <th scope="col" class="col-tags">Étiquettes</th>
               <th scope="col" class="col-author" data-sort-col="author" data-type="text">
                 <button type="button" onclick="CalibreApp.sortTableByColumn('author', this)">Auteur(s)</button>
               </th>
               <th scope="col" class="col-rating" data-sort-col="rating" data-type="number">
                 <button type="button" onclick="CalibreApp.sortTableByColumn('rating', this)">Note</button>
               </th>
-              <th scope="col" class="col-tags">Étiquettes</th>
               <th scope="col" class="col-series" data-sort-col="series" data-type="text">
                 <button type="button" onclick="CalibreApp.sortTableByColumn('series', this)">Série</button>
               </th>
@@ -601,6 +601,8 @@
           <span id="modal-header-title" class="detail-topbar-title">Détails du livre</span>
         </div>
         <div class="detail-topbar-actions">
+          <button type="button" id="detail-top-prev-btn" class="detail-topbar-btn" onclick="CalibreApp.navigateDetailBook(-1)" title="Livre précédent dans la sélection" aria-label="Livre précédent">‹</button>
+          <button type="button" id="detail-top-next-btn" class="detail-topbar-btn" onclick="CalibreApp.navigateDetailBook(1)" title="Livre suivant dans la sélection" aria-label="Livre suivant">›</button>
           <button type="button" class="detail-topbar-btn" onclick="CalibreApp.recheckCurrentBookFile()" title="Re-vérifier le fichier local" aria-label="Actualiser">🔄</button>
           <button type="button" class="detail-topbar-btn" onclick="CalibreApp.openEditMetadataModal()" title="Éditer les métadonnées" aria-label="Éditer les métadonnées">✏️</button>
           <button type="button" class="detail-topbar-btn" onclick="CalibreApp.deleteCurrentBook()" title="Supprimer ce livre" aria-label="Supprimer">🗑️</button>
@@ -632,8 +634,12 @@
             <input type="file" id="input-associate-file" accept=".epub,.pdf,.cbz,.txt" style="display: none;">
           </div>
 
-          <!-- Calibre Metadata Key-Value Table with clickable blue links -->
+          <!-- Calibre Metadata Key-Value Table with clickable blue links (Tags first before Authors) -->
           <dl class="calibre-meta-dl">
+            <div class="calibre-meta-item" id="modal-tags-row">
+              <dt>Étiquettes :</dt>
+              <dd id="modal-tags-container" class="modal-tags"></dd>
+            </div>
             <div class="calibre-meta-item">
               <dt>Auteurs :</dt>
               <dd id="modal-book-author"></dd>
@@ -669,10 +675,6 @@
             <div class="calibre-meta-item" id="modal-ids-row" hidden>
               <dt>Identifiants :</dt>
               <dd id="modal-book-identifiers"></dd>
-            </div>
-            <div class="calibre-meta-item" id="modal-tags-row">
-              <dt>Étiquettes :</dt>
-              <dd id="modal-tags-container" class="modal-tags"></dd>
             </div>
             <div class="calibre-meta-item">
               <dt>Statut :</dt>
@@ -711,6 +713,17 @@
             <button type="button" id="modal-next-book-btn" class="cover-overlay-nav cover-overlay-next" onclick="CalibreApp.navigateDetailBook(1)" aria-label="Livre suivant" title="Livre suivant">›</button>
           </div>
         </div>
+      </div>
+
+      <!-- Bottom Full-Screen Selection Navigation Bar (Prev / Position / Next) -->
+      <div class="calibre-detail-nav-footer">
+        <button type="button" id="detail-nav-prev-btn" class="calibre-detail-nav-btn" onclick="CalibreApp.navigateDetailBook(-1)">
+          ‹ Précédent
+        </button>
+        <span id="detail-nav-counter" class="calibre-detail-nav-counter"></span>
+        <button type="button" id="detail-nav-next-btn" class="calibre-detail-nav-btn" onclick="CalibreApp.navigateDetailBook(1)">
+          Suivant ›
+        </button>
       </div>
     </div>
   </dialog>
@@ -1047,9 +1060,9 @@
   <script src="./lib/epub.min.js"></script>
 
   <!-- Application Modules -->
-  <script src="./js/storage.js?v=2.10"></script>
-  <script src="./js/calibre-db.js?v=2.10"></script>
-  <script src="./js/reader-epub.js?v=2.10"></script>
-  <script src="./js/app.js?v=2.10"></script>
+  <script src="./js/storage.js?v=2.11"></script>
+  <script src="./js/calibre-db.js?v=2.11"></script>
+  <script src="./js/reader-epub.js?v=2.11"></script>
+  <script src="./js/app.js?v=2.11"></script>
 </body>
 </html>
