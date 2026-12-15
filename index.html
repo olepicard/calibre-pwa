@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
 
-  <link rel="stylesheet" href="./css/app.css?v=2.14">
+  <link rel="stylesheet" href="./css/app.css?v=2.15">
 </head>
 <body>
 
@@ -644,19 +644,18 @@
             <input type="file" id="input-associate-file" accept=".epub,.pdf,.cbz,.txt" style="display: none;">
           </div>
 
-          <!-- Calibre Metadata Key-Value Table with clickable blue links (Tags first before Authors) -->
+          <!-- Calibre Metadata Key-Value Table with clickable blue links -->
           <dl class="calibre-meta-dl">
-            <div class="calibre-meta-item" id="modal-tags-row">
-              <dt>Étiquettes :</dt>
-              <dd id="modal-tags-container" class="modal-tags"></dd>
-            </div>
             <div class="calibre-meta-item">
               <dt>Auteurs :</dt>
               <dd id="modal-book-author"></dd>
             </div>
             <div class="calibre-meta-item" id="modal-formats-row">
-              <dt>Formats :</dt>
-              <dd id="modal-book-formats"></dd>
+              <dt>Format / Langue :</dt>
+              <dd>
+                <span id="modal-book-formats"></span>
+                <span id="modal-lang-inline" hidden> • <span id="modal-book-languages"></span></span>
+              </dd>
             </div>
             <div class="calibre-meta-item" id="modal-series-row" hidden>
               <dt>Série :</dt>
@@ -670,17 +669,9 @@
               <dt>Éditeur :</dt>
               <dd id="modal-book-publisher"></dd>
             </div>
-            <div class="calibre-meta-item" id="modal-pubdate-row" hidden>
-              <dt>Date de publication :</dt>
-              <dd id="modal-book-pubdate"></dd>
-            </div>
-            <div class="calibre-meta-item" id="modal-timestamp-row" hidden>
-              <dt>Date d'ajout :</dt>
-              <dd id="modal-book-timestamp"></dd>
-            </div>
-            <div class="calibre-meta-item" id="modal-lang-row" hidden>
-              <dt>Langue(s) :</dt>
-              <dd id="modal-book-languages"></dd>
+            <div class="calibre-meta-item" id="modal-dates-row" hidden>
+              <dt>Dates :</dt>
+              <dd id="modal-book-dates"></dd>
             </div>
             <div class="calibre-meta-item" id="modal-ids-row" hidden>
               <dt>Identifiants :</dt>
@@ -696,23 +687,26 @@
                 </select>
               </dd>
             </div>
-            <div class="calibre-meta-item">
-              <dt>Chemin :</dt>
-              <dd id="modal-book-path-link"></dd>
+            <div class="calibre-meta-item" id="modal-tags-row">
+              <dt>Étiquettes :</dt>
+              <dd id="modal-tags-container" class="modal-tags"></dd>
             </div>
           </dl>
 
           <!-- Series Prev/Next Navigation Pill -->
           <div id="modal-series-nav" class="series-nav-container" hidden></div>
 
-          <!-- Book Summary / Description (displayed before local file status) -->
+          <!-- Book Summary / Description (displayed before Path & File Status) -->
           <div class="calibre-summary-section" style="margin: 10px 0 14px 0;">
             <h4 class="calibre-summary-heading">RÉSUMÉ :</h4>
             <div id="modal-book-comment" class="modal-comment"></div>
           </div>
 
-          <!-- File availability / Missing exact filename box (below summary on scroll) -->
-          <div id="modal-file-status" class="status-missing" style="margin: 12px 0;"></div>
+          <!-- Path & File availability (visible below summary on scroll) -->
+          <div id="modal-path-row" class="calibre-detail-path-box">
+            <strong>Chemin :</strong> <span id="modal-book-path-link"></span>
+          </div>
+          <div id="modal-file-status" class="status-missing" style="margin: 10px 0;"></div>
         </div>
 
         <!-- Right column: Cover Image with < and > overlay buttons matching shot5_web_content_server.png -->
@@ -1079,9 +1073,9 @@
   <script src="./lib/epub.min.js"></script>
 
   <!-- Application Modules -->
-  <script src="./js/storage.js?v=2.14"></script>
-  <script src="./js/calibre-db.js?v=2.14"></script>
-  <script src="./js/reader-epub.js?v=2.14"></script>
-  <script src="./js/app.js?v=2.14"></script>
+  <script src="./js/storage.js?v=2.15"></script>
+  <script src="./js/calibre-db.js?v=2.15"></script>
+  <script src="./js/reader-epub.js?v=2.15"></script>
+  <script src="./js/app.js?v=2.15"></script>
 </body>
 </html>

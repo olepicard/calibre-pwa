@@ -2692,7 +2692,23 @@ details[open] > .tag-category-summary .tag-cat-arrow {
   }
   .calibre-detail-cover-col .cover-overlay-prev { left: 4px; }
   .calibre-detail-cover-col .cover-overlay-next { right: 4px; }
-  .calibre-detail-pills {
+  .calibre-detail-meta-col {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.calibre-detail-path-box {
+  margin: 12px 0 6px 0;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border, #3d3835);
+  border-radius: 6px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.calibre-detail-pills {
     gap: 6px !important;
     margin-bottom: 10px !important;
   }
@@ -2705,6 +2721,22 @@ details[open] > .tag-category-summary .tag-cat-arrow {
     font-size: 0.82rem;
     margin-bottom: 8px;
   }
+}
+
+.calibre-detail-meta-col {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.calibre-detail-path-box {
+  margin: 12px 0 6px 0;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border, #3d3835);
+  border-radius: 6px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .calibre-detail-pills {

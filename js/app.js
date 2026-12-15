@@ -2710,38 +2710,29 @@ const CalibreApp = (function () {
       pubRow.hidden = true;
     }
 
-    // 6. Publication Date (Date de publication)
-    const pubdateRow = document.getElementById('modal-pubdate-row');
-    const pubdateEl = document.getElementById('modal-book-pubdate');
-    if (pubdateRow && pubdateEl) {
+    // 6. Publication Date & Date Added on the same line
+    const datesRow = document.getElementById('modal-dates-row');
+    const datesEl = document.getElementById('modal-book-dates');
+    if (datesRow && datesEl) {
       const formattedPub = formatDateCalibre(details.pubdate);
-      if (formattedPub) {
-        pubdateRow.hidden = false;
-        pubdateEl.textContent = formattedPub;
-      } else {
-        pubdateRow.hidden = true;
-      }
-    }
-
-    // 7. Date Added (Date d'ajout dans la bibliothèque)
-    const timestampRow = document.getElementById('modal-timestamp-row');
-    const timestampEl = document.getElementById('modal-book-timestamp');
-    if (timestampRow && timestampEl) {
       const formattedTime = formatDateCalibre(details.timestamp);
-      if (formattedTime) {
-        timestampRow.hidden = false;
-        timestampEl.textContent = formattedTime;
+      const dateParts = [];
+      if (formattedPub) dateParts.push(`Publié : ${formattedPub}`);
+      if (formattedTime) dateParts.push(`Ajouté : ${formattedTime}`);
+      if (dateParts.length > 0) {
+        datesRow.hidden = false;
+        datesEl.textContent = dateParts.join(' • ');
       } else {
-        timestampRow.hidden = true;
+        datesRow.hidden = true;
       }
     }
 
-    // 8. Languages (Langues du livre)
-    const langRow = document.getElementById('modal-lang-row');
+    // 7. Languages (inline on the same row as Formats)
+    const langInline = document.getElementById('modal-lang-inline');
     const langEl = document.getElementById('modal-book-languages');
-    if (langRow && langEl) {
+    if (langInline && langEl) {
       if (details.languages && details.languages.length > 0) {
-        langRow.hidden = false;
+        langInline.hidden = false;
         langEl.innerHTML = '';
         details.languages.forEach((lang, idx) => {
           if (idx > 0) langEl.appendChild(document.createTextNode(', '));
@@ -2758,7 +2749,7 @@ const CalibreApp = (function () {
           langEl.appendChild(link);
         });
       } else {
-        langRow.hidden = true;
+        langInline.hidden = true;
       }
     }
 
