@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
 
-  <link rel="stylesheet" href="./css/app.css?v=2.13">
+  <link rel="stylesheet" href="./css/app.css?v=2.14">
 </head>
 <body>
 
@@ -705,14 +705,14 @@
           <!-- Series Prev/Next Navigation Pill -->
           <div id="modal-series-nav" class="series-nav-container" hidden></div>
 
-          <!-- File availability / Missing exact filename box -->
-          <div id="modal-file-status" class="status-missing" style="margin: 12px 0;"></div>
-
-          <!-- Book Summary / Description -->
-          <div class="calibre-summary-section">
+          <!-- Book Summary / Description (displayed before local file status) -->
+          <div class="calibre-summary-section" style="margin: 10px 0 14px 0;">
             <h4 class="calibre-summary-heading">RÉSUMÉ :</h4>
             <div id="modal-book-comment" class="modal-comment"></div>
           </div>
+
+          <!-- File availability / Missing exact filename box (below summary on scroll) -->
+          <div id="modal-file-status" class="status-missing" style="margin: 12px 0;"></div>
         </div>
 
         <!-- Right column: Cover Image with < and > overlay buttons matching shot5_web_content_server.png -->
@@ -1079,9 +1079,9 @@
   <script src="./lib/epub.min.js"></script>
 
   <!-- Application Modules -->
-  <script src="./js/storage.js?v=2.13"></script>
-  <script src="./js/calibre-db.js?v=2.13"></script>
-  <script src="./js/reader-epub.js?v=2.13"></script>
-  <script src="./js/app.js?v=2.13"></script>
+  <script src="./js/storage.js?v=2.14"></script>
+  <script src="./js/calibre-db.js?v=2.14"></script>
+  <script src="./js/reader-epub.js?v=2.14"></script>
+  <script src="./js/app.js?v=2.14"></script>
 </body>
 </html>
