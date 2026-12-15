@@ -2374,6 +2374,134 @@ details[open] > .tag-category-summary .tag-cat-arrow {
   color: var(--text-muted);
 }
 
+.tag-drawer-top-filter {
+  padding: 8px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tag-scope-pills {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.tag-scope-pill {
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.tag-scope-pill:hover {
+  color: var(--text);
+  border-color: #38bdf8;
+}
+
+.tag-scope-pill.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+
+.tag-find-clear-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.tag-cat-inline-filter {
+  padding: 4px 6px 6px 6px;
+}
+
+.tag-cat-inline-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  font-size: 0.78rem;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
+
+.tag-cat-inline-input:focus {
+  border-color: #38bdf8;
+}
+
+/* Autocomplete dropdown for Advanced Search (Tags, Authors, Series) */
+.adv-autocomplete-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.adv-autocomplete-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--surface-1, #1e1b19);
+  border: 1px solid #38bdf8;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  z-index: 50;
+}
+
+.adv-autocomplete-list[hidden] {
+  display: none !important;
+}
+
+.adv-autocomplete-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: transparent;
+  color: var(--text, #f1f5f9);
+  font-size: 0.84rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.adv-autocomplete-item:last-child {
+  border-bottom: none;
+}
+
+.adv-autocomplete-item:hover,
+.adv-autocomplete-item:focus {
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+  outline: none;
+}
+
+.adv-autocomplete-count {
+  font-size: 0.75rem;
+  color: var(--text-muted, #94a3b8);
+  flex-shrink: 0;
+}
+
 .tag-drawer-footer {
   padding: 10px 12px calc(var(--safe-bottom) + 10px) 12px;
   background: var(--surface-2);

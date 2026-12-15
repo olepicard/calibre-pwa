@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
 
-  <link rel="stylesheet" href="./css/app.css?v=2.12">
+  <link rel="stylesheet" href="./css/app.css?v=2.13">
 </head>
 <body>
 
@@ -39,16 +39,26 @@
           <button type="button" id="tag-drawer-close" class="btn-icon tag-drawer-close-btn" aria-label="Fermer le navigateur de catégories" autofocus>✕</button>
         </div>
 
+        <div class="tag-drawer-top-filter">
+          <div class="tag-find-box">
+            <span aria-hidden="true">🔍</span>
+            <input type="search" id="tag-browser-search" placeholder="Filtrer étiquettes, auteurs..." aria-label="Rechercher dans le navigateur de catégories">
+            <button type="button" id="tag-browser-search-clear" class="tag-find-clear-btn" aria-label="Effacer le filtre" hidden>×</button>
+          </div>
+          <div class="tag-scope-pills" role="group" aria-label="Filtrer par catégorie">
+            <button type="button" class="tag-scope-pill active" data-scope="all">Tout</button>
+            <button type="button" class="tag-scope-pill" data-scope="tags">🏷️ Étiquettes</button>
+            <button type="button" class="tag-scope-pill" data-scope="authors">👤 Auteurs</button>
+            <button type="button" class="tag-scope-pill" data-scope="series">📚 Séries</button>
+          </div>
+        </div>
+
         <div id="tag-browser-tree" class="tag-browser-tree">
-          <!-- Dynamically populated categories: Authors, Languages, Series, Formats, Publishers, Rating, Tags, Identifiers, Shelves -->
+          <!-- Dynamically populated categories: Tags, Authors, Languages, Series, Formats, Publishers, Rating, Identifiers -->
         </div>
 
         <div class="tag-drawer-footer">
-          <div class="tag-find-box">
-            <span aria-hidden="true">🔍</span>
-            <input type="search" id="tag-browser-search" placeholder="Trouver une étiquette, un auteur..." aria-label="Rechercher dans le navigateur de catégories">
-          </div>
-          <button type="button" id="btn-reset-all-filters" class="btn btn-secondary btn-sm" style="width:100%; margin-top:6px;">
+          <button type="button" id="btn-reset-all-filters" class="btn btn-secondary btn-sm" style="width:100%;">
             🔄 Tout afficher (Réinitialiser)
           </button>
         </div>
@@ -837,15 +847,24 @@
               </div>
               <div class="adv-form-group">
                 <label for="adv-input-author">Auteur :</label>
-                <input type="text" id="adv-input-author" class="adv-input" placeholder="L'auteur à rechercher" autocomplete="off">
+                <div class="adv-autocomplete-wrap">
+                  <input type="text" id="adv-input-author" class="adv-input" placeholder="L'auteur à rechercher" autocomplete="off">
+                  <div id="adv-author-suggestions" class="adv-autocomplete-list" hidden></div>
+                </div>
               </div>
               <div class="adv-form-group">
                 <label for="adv-input-series">Série :</label>
-                <input type="text" id="adv-input-series" class="adv-input" placeholder="La série à rechercher" autocomplete="off">
+                <div class="adv-autocomplete-wrap">
+                  <input type="text" id="adv-input-series" class="adv-input" placeholder="La série à rechercher" autocomplete="off">
+                  <div id="adv-series-suggestions" class="adv-autocomplete-list" hidden></div>
+                </div>
               </div>
               <div class="adv-form-group">
                 <label for="adv-input-tags">Étiquettes :</label>
-                <input type="text" id="adv-input-tags" class="adv-input" placeholder="Les étiquettes à rechercher" autocomplete="off">
+                <div class="adv-autocomplete-wrap">
+                  <input type="text" id="adv-input-tags" class="adv-input" placeholder="Saisir quelques caractères (ex: Science)..." autocomplete="off">
+                  <div id="adv-tags-suggestions" class="adv-autocomplete-list" hidden></div>
+                </div>
               </div>
               <div class="adv-form-group adv-extra-group">
                 <select id="adv-select-extra-field" class="adv-select-extra" aria-label="Champ additionnel">
@@ -1060,9 +1079,9 @@
   <script src="./lib/epub.min.js"></script>
 
   <!-- Application Modules -->
-  <script src="./js/storage.js?v=2.12"></script>
-  <script src="./js/calibre-db.js?v=2.12"></script>
-  <script src="./js/reader-epub.js?v=2.12"></script>
-  <script src="./js/app.js?v=2.12"></script>
+  <script src="./js/storage.js?v=2.13"></script>
+  <script src="./js/calibre-db.js?v=2.13"></script>
+  <script src="./js/reader-epub.js?v=2.13"></script>
+  <script src="./js/app.js?v=2.13"></script>
 </body>
 </html>

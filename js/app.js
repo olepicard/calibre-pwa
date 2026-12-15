@@ -434,11 +434,41 @@ const CalibreApp = (function () {
     });
 
     const tagSearchInput = document.getElementById('tag-browser-search');
+    const tagSearchClear = document.getElementById('tag-browser-search-clear');
     if (tagSearchInput) {
       tagSearchInput.addEventListener('input', debounce((e) => {
-        renderTagBrowserTree(e.target.value);
+        const val = e.target.value;
+        if (tagSearchClear) tagSearchClear.hidden = !val.trim();
+        renderTagBrowserTree(val);
       }, 180));
     }
+    if (tagSearchClear && tagSearchInput) {
+      tagSearchClear.addEventListener('click', () => {
+        tagSearchInput.value = '';
+        tagSearchClear.hidden = true;
+        renderTagBrowserTree('');
+        tagSearchInput.focus();
+      });
+    }
+
+    document.querySelectorAll('.tag-scope-pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        tagBrowserScope = pill.dataset.scope || 'all';
+        document.querySelectorAll('.tag-scope-pill').forEach((p) => {
+          p.classList.toggle('active', p === pill);
+        });
+        if (tagSearchInput) {
+          const placeholders = {
+            all: 'Filtrer étiquettes, auteurs...',
+            tags: 'Filtrer parmi les étiquettes...',
+            authors: 'Filtrer parmi les auteurs...',
+            series: 'Filtrer parmi les séries...'
+          };
+          tagSearchInput.placeholder = placeholders[tagBrowserScope] || placeholders.all;
+        }
+        renderTagBrowserTree(tagSearchInput ? tagSearchInput.value : '');
+      });
+    });
 
     const resetBtn = document.getElementById('btn-reset-all-filters');
     if (resetBtn) {
@@ -456,6 +486,7 @@ const CalibreApp = (function () {
   /**
    * Populate the Calibre Tag Browser Hierarchical Tree (shot1_main.png left panel)
    */
+  let tagBrowserScope = 'all';
   const tagBrowserLimits = {
     tags: 200,
     authors: 150,
@@ -571,10 +602,14 @@ const CalibreApp = (function () {
 
     container.innerHTML = '';
 
-    categories.forEach((cat, idx) => {
+    const visibleCategories = tagBrowserScope === 'all'
+      ? categories
+      : categories.filter((c) => c.key === tagBrowserScope);
+
+    visibleCategories.forEach((cat, idx) => {
       const details = document.createElement('details');
       details.className = 'tag-category-details';
-      if (q && cat.items.length > 0) {
+      if (tagBrowserScope !== 'all' || (q && cat.items.length > 0)) {
         details.open = true;
       } else if (!q && (idx === 0 || idx === 3 || idx === 6)) {
         details.open = true;
@@ -601,58 +636,95 @@ const CalibreApp = (function () {
       const ul = document.createElement('ul');
       ul.className = 'tag-category-items';
 
-      if (cat.items.length === 0) {
-        const emptyLi = document.createElement('li');
-        emptyLi.style.cssText = 'padding: 6px 10px; font-size: 0.76rem; color: var(--text-muted);';
-        emptyLi.textContent = 'Aucun élément';
-        ul.appendChild(emptyLi);
-      } else {
-        cat.items.forEach((item) => {
-          const li = document.createElement('li');
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'tag-tree-item';
-          btn.innerHTML = `
-            <span class="tag-tree-item-name">${escapeHtml(item.name)}</span>
-            <span class="tag-tree-item-count">${item.book_count || 0}</span>
-          `;
-          btn.addEventListener('click', () => {
-            cat.onSelect(item);
-            if (closeDrawerFn) closeDrawerFn();
-            if (state.currentTab !== 'books') {
-              switchTab('books');
-            } else {
-              loadBooks(true);
-            }
-          });
-          li.appendChild(btn);
-          ul.appendChild(li);
-        });
+      // Dedicated inline filter input for Tags, Authors, Series, Publishers
+      const supportsInlineFilter = ['tags', 'authors', 'series', 'publishers'].includes(cat.key);
+      if (supportsInlineFilter) {
+        const filterLi = document.createElement('li');
+        filterLi.className = 'tag-cat-inline-filter';
+        const inlineInput = document.createElement('input');
+        inlineInput.type = 'search';
+        inlineInput.className = 'tag-cat-inline-input';
+        inlineInput.placeholder = `Filtrer ${cat.label.toLowerCase()}...`;
+        inlineInput.value = q;
+        inlineInput.setAttribute('aria-label', `Filtrer ${cat.label}`);
+        inlineInput.addEventListener('click', (e) => e.stopPropagation());
+        filterLi.appendChild(inlineInput);
+        ul.appendChild(filterLi);
 
-        if (isTruncated) {
-          const moreLi = document.createElement('li');
-          moreLi.style.cssText = 'padding: 6px 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 0.75rem; color: var(--text-muted); border-top: 1px dashed var(--border); margin-top: 4px;';
-          moreLi.innerHTML = `<span>${cat.items.length.toLocaleString('fr-FR')} sur ${totalCount.toLocaleString('fr-FR')}</span>`;
+        inlineInput.addEventListener('input', debounce((e) => {
+          const subQ = (e.target.value || '').trim();
+          let nextItems = [];
+          if (cat.key === 'tags') nextItems = CalibreDB.getTags({ search: subQ, limit: tagBrowserLimits.tags });
+          else if (cat.key === 'authors') nextItems = CalibreDB.getAuthors({ search: subQ, limit: tagBrowserLimits.authors });
+          else if (cat.key === 'series') nextItems = CalibreDB.getSeries({ search: subQ, limit: tagBrowserLimits.series });
+          else if (cat.key === 'publishers') nextItems = CalibreDB.getPublishers({ search: subQ, limit: tagBrowserLimits.publishers });
 
-          const moreBtn = document.createElement('button');
-          moreBtn.type = 'button';
-          moreBtn.className = 'btn btn-secondary btn-sm';
-          moreBtn.style.cssText = 'padding: 2px 8px; font-size: 0.74rem;';
-          moreBtn.textContent = '+500';
-          moreBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            tagBrowserLimits[cat.key] = (tagBrowserLimits[cat.key] || 200) + 500;
-            renderTagBrowserTree(filterText);
-          });
-          moreLi.appendChild(moreBtn);
-          ul.appendChild(moreLi);
-        }
+          // Remove existing item rows (keep the first inline filter <li>)
+          while (ul.children.length > 1) {
+            ul.removeChild(ul.lastChild);
+          }
+          renderCategoryItemsIntoUl(ul, cat, nextItems, subQ ? nextItems.length : totalCount, subQ);
+        }, 160));
       }
+
+      renderCategoryItemsIntoUl(ul, cat, cat.items, totalCount, q, filterText);
 
       details.appendChild(ul);
       container.appendChild(details);
     });
+  }
+
+  function renderCategoryItemsIntoUl(ul, cat, items, totalCount, q = '', globalFilterText = '') {
+    const isTruncated = totalCount > items.length && !q;
+    if (items.length === 0) {
+      const emptyLi = document.createElement('li');
+      emptyLi.style.cssText = 'padding: 6px 10px; font-size: 0.76rem; color: var(--text-muted);';
+      emptyLi.textContent = 'Aucun élément';
+      ul.appendChild(emptyLi);
+      return;
+    }
+
+    items.forEach((item) => {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tag-tree-item';
+      btn.innerHTML = `
+        <span class="tag-tree-item-name">${escapeHtml(item.name)}</span>
+        <span class="tag-tree-item-count">${item.book_count || 0}</span>
+      `;
+      btn.addEventListener('click', () => {
+        cat.onSelect(item);
+        if (closeDrawerFn) closeDrawerFn();
+        if (state.currentTab !== 'books') {
+          switchTab('books');
+        } else {
+          loadBooks(true);
+        }
+      });
+      li.appendChild(btn);
+      ul.appendChild(li);
+    });
+
+    if (isTruncated) {
+      const moreLi = document.createElement('li');
+      moreLi.style.cssText = 'padding: 6px 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 0.75rem; color: var(--text-muted); border-top: 1px dashed var(--border); margin-top: 4px;';
+      moreLi.innerHTML = `<span>${items.length.toLocaleString('fr-FR')} sur ${totalCount.toLocaleString('fr-FR')}</span>`;
+
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'btn btn-secondary btn-sm';
+      moreBtn.style.cssText = 'padding: 2px 8px; font-size: 0.74rem;';
+      moreBtn.textContent = '+500';
+      moreBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        tagBrowserLimits[cat.key] = (tagBrowserLimits[cat.key] || 200) + 500;
+        renderTagBrowserTree(globalFilterText);
+      });
+      moreLi.appendChild(moreBtn);
+      ul.appendChild(moreLi);
+    }
   }
 
   function resetCategoryFilters() {
@@ -1148,6 +1220,67 @@ const CalibreApp = (function () {
         switchAdvSearchTab(tabKey);
       });
     });
+
+    // Live Autocomplete suggestions for Tags, Authors, Series in Advanced Search
+    setupAdvSearchAutocomplete('adv-input-tags', 'adv-tags-suggestions', (q) => CalibreDB.getTags({ search: q, limit: 35 }));
+    setupAdvSearchAutocomplete('adv-input-author', 'adv-author-suggestions', (q) => CalibreDB.getAuthors({ search: q, limit: 30 }));
+    setupAdvSearchAutocomplete('adv-input-series', 'adv-series-suggestions', (q) => CalibreDB.getSeries({ search: q, limit: 30 }));
+  }
+
+  function setupAdvSearchAutocomplete(inputId, listId, queryFn) {
+    const input = document.getElementById(inputId);
+    const listEl = document.getElementById(listId);
+    if (!input || !listEl) return;
+
+    const renderSuggestions = () => {
+      if (!CalibreDB.isLoaded()) {
+        listEl.hidden = true;
+        return;
+      }
+      const q = (input.value || '').trim();
+      if (q.length < 1) {
+        listEl.hidden = true;
+        listEl.innerHTML = '';
+        return;
+      }
+
+      const items = queryFn(q) || [];
+      listEl.innerHTML = '';
+      if (items.length === 0) {
+        listEl.hidden = true;
+        return;
+      }
+
+      items.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'adv-autocomplete-item';
+        btn.innerHTML = `
+          <span>${escapeHtml(item.name)}</span>
+          <span class="adv-autocomplete-count">${(item.book_count || 0).toLocaleString('fr-FR')}</span>
+        `;
+        btn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          input.value = item.name;
+          listEl.hidden = true;
+        });
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          input.value = item.name;
+          listEl.hidden = true;
+        });
+        listEl.appendChild(btn);
+      });
+      listEl.hidden = false;
+    };
+
+    input.addEventListener('input', debounce(renderSuggestions, 120));
+    input.addEventListener('focus', () => {
+      if ((input.value || '').trim().length >= 1) renderSuggestions();
+    });
+    input.addEventListener('blur', () => {
+      setTimeout(() => { listEl.hidden = true; }, 160);
+    });
   }
 
   function triggerSearch() {
@@ -1210,6 +1343,12 @@ const CalibreApp = (function () {
     }
 
     switchAdvSearchTab('meta');
+    ['adv-tags-suggestions', 'adv-author-suggestions', 'adv-series-suggestions'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.hidden = true;
+    });
+    const advBody = dialog.querySelector('.adv-search-body');
+    if (advBody) advBody.scrollTop = 0;
 
     if (typeof dialog.showModal === 'function') {
       if (!dialog.open) dialog.showModal();
