@@ -456,6 +456,13 @@ const CalibreApp = (function () {
   /**
    * Populate the Calibre Tag Browser Hierarchical Tree (shot1_main.png left panel)
    */
+  const tagBrowserLimits = {
+    tags: 200,
+    authors: 150,
+    series: 150,
+    publishers: 150
+  };
+
   function renderTagBrowserTree(filterText = '') {
     const container = document.getElementById('tag-browser-tree');
     if (!container || !CalibreDB.isLoaded()) return;
@@ -466,12 +473,22 @@ const CalibreApp = (function () {
       return arr.filter((item) => String(item.name || '').toLowerCase().includes(q));
     };
 
+    const totals = typeof CalibreDB.getCategoryTotals === 'function'
+      ? CalibreDB.getCategoryTotals(q)
+      : { tags: 0, authors: 0, series: 0, publishers: 0 };
+
+    const tagsItems = filterItems(CalibreDB.getTags({ search: q, limit: tagBrowserLimits.tags }));
+    const authorsItems = filterItems(CalibreDB.getAuthors({ search: q, limit: tagBrowserLimits.authors }));
+    const seriesItems = filterItems(CalibreDB.getSeries({ search: q, limit: tagBrowserLimits.series }));
+    const publishersItems = filterItems(CalibreDB.getPublishers({ search: q, limit: tagBrowserLimits.publishers }));
+
     const categories = [
       {
         key: 'tags',
         icon: '🏷️',
         label: 'Étiquettes',
-        items: filterItems(CalibreDB.getTags({ search: q, limit: 200 })),
+        items: tagsItems,
+        totalCount: Math.max(tagsItems.length, totals.tags || 0),
         onSelect: (item) => {
           resetCategoryFilters();
           state.selectedTag = { id: item.id, name: item.name };
@@ -481,7 +498,8 @@ const CalibreApp = (function () {
         key: 'authors',
         icon: '👤',
         label: 'Auteurs',
-        items: filterItems(CalibreDB.getAuthors({ search: q, limit: 150 })),
+        items: authorsItems,
+        totalCount: Math.max(authorsItems.length, totals.authors || 0),
         onSelect: (item) => {
           resetCategoryFilters();
           state.selectedAuthor = { id: item.id, name: item.name };
@@ -501,7 +519,8 @@ const CalibreApp = (function () {
         key: 'series',
         icon: '📚',
         label: 'Séries',
-        items: filterItems(CalibreDB.getSeries({ search: q, limit: 150 })),
+        items: seriesItems,
+        totalCount: Math.max(seriesItems.length, totals.series || 0),
         onSelect: (item) => {
           resetCategoryFilters();
           state.selectedSeries = { id: item.id, name: item.name };
@@ -521,7 +540,8 @@ const CalibreApp = (function () {
         key: 'publishers',
         icon: '🏢',
         label: 'Éditeurs',
-        items: filterItems(CalibreDB.getPublishers({ search: q, limit: 150 })),
+        items: publishersItems,
+        totalCount: Math.max(publishersItems.length, totals.publishers || 0),
         onSelect: (item) => {
           resetCategoryFilters();
           state.selectedPublisher = { id: item.id, name: item.name };
@@ -560,6 +580,12 @@ const CalibreApp = (function () {
         details.open = true;
       }
 
+      const totalCount = cat.totalCount !== undefined ? cat.totalCount : cat.items.length;
+      const isTruncated = totalCount > cat.items.length;
+      const badgeLabel = isTruncated
+        ? `${cat.items.length.toLocaleString('fr-FR')} / ${totalCount.toLocaleString('fr-FR')}`
+        : totalCount.toLocaleString('fr-FR');
+
       const summary = document.createElement('summary');
       summary.className = 'tag-category-summary';
       summary.innerHTML = `
@@ -568,7 +594,7 @@ const CalibreApp = (function () {
           <span aria-hidden="true">${cat.icon}</span>
           <span>${escapeHtml(cat.label)}</span>
         </span>
-        <span class="tag-cat-count">${cat.items.length}</span>
+        <span class="tag-cat-count" title="${isTruncated ? `${cat.items.length} affichés sur ${totalCount} au total` : `${totalCount} au total`}">${badgeLabel}</span>
       `;
       details.appendChild(summary);
 
@@ -602,6 +628,26 @@ const CalibreApp = (function () {
           li.appendChild(btn);
           ul.appendChild(li);
         });
+
+        if (isTruncated) {
+          const moreLi = document.createElement('li');
+          moreLi.style.cssText = 'padding: 6px 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 0.75rem; color: var(--text-muted); border-top: 1px dashed var(--border); margin-top: 4px;';
+          moreLi.innerHTML = `<span>${cat.items.length.toLocaleString('fr-FR')} sur ${totalCount.toLocaleString('fr-FR')}</span>`;
+
+          const moreBtn = document.createElement('button');
+          moreBtn.type = 'button';
+          moreBtn.className = 'btn btn-secondary btn-sm';
+          moreBtn.style.cssText = 'padding: 2px 8px; font-size: 0.74rem;';
+          moreBtn.textContent = '+500';
+          moreBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            tagBrowserLimits[cat.key] = (tagBrowserLimits[cat.key] || 200) + 500;
+            renderTagBrowserTree(filterText);
+          });
+          moreLi.appendChild(moreBtn);
+          ul.appendChild(moreLi);
+        }
       }
 
       details.appendChild(ul);

@@ -1599,6 +1599,39 @@ const CalibreDB = (function () {
     },
 
     /**
+     * Get exact total counts per category (for Tag Browser Drawer badges)
+     */
+    getCategoryTotals(search = '') {
+      if (!dbInstance) return { tags: 0, authors: 0, series: 0, publishers: 0 };
+      const q = (search || '').trim();
+      const scalar = (sql, params = []) => {
+        try {
+          const r = dbInstance.exec(sql, params);
+          return r.length && r[0].values.length ? (r[0].values[0][0] || 0) : 0;
+        } catch (e) {
+          return 0;
+        }
+      };
+
+      if (q) {
+        const like = `%${q}%`;
+        return {
+          tags: scalar('SELECT COUNT(DISTINCT t.id) FROM tags t JOIN books_tags_link btl ON t.id = btl.tag WHERE t.name LIKE ?', [like]),
+          authors: scalar('SELECT COUNT(DISTINCT a.id) FROM authors a JOIN books_authors_link bal ON a.id = bal.author WHERE a.name LIKE ?', [like]),
+          series: scalar('SELECT COUNT(DISTINCT s.id) FROM series s JOIN books_series_link bsl ON s.id = bsl.series WHERE s.name LIKE ?', [like]),
+          publishers: scalar('SELECT COUNT(DISTINCT p.id) FROM publishers p JOIN books_publishers_link bpl ON p.id = bpl.publisher WHERE p.name LIKE ?', [like])
+        };
+      }
+
+      return {
+        tags: scalar('SELECT COUNT(*) FROM tags'),
+        authors: scalar('SELECT COUNT(*) FROM authors'),
+        series: scalar('SELECT COUNT(*) FROM series'),
+        publishers: scalar('SELECT COUNT(*) FROM publishers')
+      };
+    },
+
+    /**
      * Parse Calibre advanced search query syntax:
      * Supports field tokens (author:, title:, series:, tag:, publisher:, format:, rating:, lang:, id:, identifiers:, cover:)
      * with operators (=exact, ~regex, not / !), and multi-word free-text LIKE search without case sensitivity.
